@@ -1,0 +1,47 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ai-inspection-worker
+  namespace: ai-inspection
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: ai-inspection-worker
+  template:
+    metadata:
+      labels:
+        app: ai-inspection-worker
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: registry.example.com/ai-inspection/backend:0.1.0
+          command: ["python", "-m", "app.worker"]
+          envFrom:
+            - configMapRef:
+                name: ai-inspection-config
+            - secretRef:
+                name: ai-inspection-secret
+          resources:
+            requests:
+              cpu: 100m
+              memory: 192Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+

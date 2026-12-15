@@ -1,0 +1,245 @@
+import asyncio
+
+from fastapi.testclient import TestClient
+from sqlalchemy import text
+
+from app.cli import reset_password
+from app.db.session import SessionLocal
+from app.services.inspection_engine import execute_inspection_run
+from app.services.worker_runner import claim_run
+
+
+def test_login_and_dashboard(client: TestClient, admin_headers: dict[str, str]) -> None:
+    me = client.get("/api/v1/auth/me", headers=admin_headers)
+    assert me.status_code == 200
+    assert me.json()["role"] == "admin"
+
+    dashboard = client.get("/api/v1/dashboard", headers=admin_headers)
+    assert dashboard.status_code == 200
+    assert len(dashboard.json()["integration_status"]) == 3
+
+
+def test_database_enums_use_api_values() -> None:
+    async def read_values() -> tuple[str, str]:
+        async with SessionLocal() as session:
+            role = await session.scalar(text("SELECT role FROM sys_user LIMIT 1"))
+            source = await session.scalar(
+                text("SELECT data_source FROM inspection_rule LIMIT 1")
+            )
+            return str(role), str(source)
+
+    role, source = asyncio.run(read_values())
+    assert role in {"admin", "operator", "viewer"}
+    assert source in {"prometheus", "alertmanager", "elasticsearch"}
+
+
+def test_integration_config_update_and_connectivity_test(
+    client: TestClient, admin_headers: dict[str, str]
+) -> None:
+    configs = client.get("/api/v1/integrations/configs", headers=admin_headers)
+    assert configs.status_code == 200
+    assert len(configs.json()) == 3
+
+    invalid = client.put(
+        "/api/v1/integrations/configs/prometheus",
+        headers=admin_headers,
+        json={
+            "base_url": "http://prometheus.example:9090",
+            "enabled": True,
+            "auth_type": "basic",
+            "username": "invalid",
+            "credential": "not-allowed",
+            "verify_tls": True,
+            "timeout_seconds": 8,
+        },
+    )
+    assert invalid.status_code == 422
+
+    updated = client.put(
+        "/api/v1/integrations/configs/prometheus",
+        headers=admin_headers,
+        json={
+            "base_url": "http://prometheus.example:9090",
+            "enabled": True,
+            "auth_type": "bearer",
+            "credential": "test-token",
+            "verify_tls": True,
+            "timeout_seconds": 8,
+        },
+    )
+    assert updated.status_code == 200
+    saved = updated.json()
+    assert saved["credential_configured"] is True
+    assert "credential" not in saved
+    assert "test-token" not in str(saved)
+
+    tested = client.post(
+        "/api/v1/integrations/configs/prometheus/test",
+        headers=admin_headers,
+    )
+    assert tested.status_code == 200
+    assert tested.json()["reachable"] is True
+
+    statuses = client.get("/api/v1/integrations/status", headers=admin_headers)
+    assert statuses.status_code == 200
+    prometheus = next(
+        item for item in statuses.json() if item["source"] == "prometheus"
+    )
+    assert prometheus["enabled"] is True
+    assert prometheus["reachable"] is True
+
+
+def test_manual_inspection_execution(
+    client: TestClient, admin_headers: dict[str, str]
+) -> None:
+    templates = client.get("/api/v1/templates", headers=admin_headers).json()
+    template = templates["items"][0]
+    created = client.post(
+        "/api/v1/runs",
+        headers=admin_headers,
+        json={"template_id": template["id"]},
+    )
+    assert created.status_code == 202
+    run_id = created.json()["id"]
+
+    claimed_id = asyncio.run(claim_run())
+    assert claimed_id == run_id
+    asyncio.run(execute_inspection_run(run_id))
+
+    detail = client.get(f"/api/v1/runs/{run_id}", headers=admin_headers)
+    assert detail.status_code == 200
+    payload = detail.json()
+    assert payload["status"] == "success"
+    assert payload["total_rules"] == 5
+    assert len(payload["results"]) == 5
+    assert all(item["status"] == "pass" for item in payload["results"])
+
+
+def test_viewer_cannot_start_inspection(
+    client: TestClient, admin_headers: dict[str, str]
+) -> None:
+    created = client.post(
+        "/api/v1/users",
+        headers=admin_headers,
+        json={
+            "username": "viewer1",
+            "password": "ViewerPass123!",
+            "display_name": "只读用户",
+            "role": "viewer",
+            "is_active": True,
+        },
+    )
+    assert created.status_code == 201
+    login = client.post(
+        "/api/v1/auth/login",
+        json={"username": "viewer1", "password": "ViewerPass123!"},
+    )
+    viewer_headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    template = client.get("/api/v1/templates", headers=viewer_headers).json()["items"][0]
+    response = client.post(
+        "/api/v1/runs",
+        headers=viewer_headers,
+        json={"template_id": template["id"]},
+    )
+    assert response.status_code == 403
+
+
+def test_password_reset_cli(
+    client: TestClient, admin_headers: dict[str, str]
+) -> None:
+    created = client.post(
+        "/api/v1/users",
+        headers=admin_headers,
+        json={
+            "username": "reset-user",
+            "password": "InitialPass123!",
+            "display_name": "密码重置用户",
+            "role": "viewer",
+            "is_active": True,
+        },
+    )
+    assert created.status_code == 201
+    assert asyncio.run(
+        reset_password(
+            "reset-user", "ResetPass456!", from_env=False
+        )
+    )
+    login = client.post(
+        "/api/v1/auth/login",
+        json={"username": "reset-user", "password": "ResetPass456!"},
+    )
+    assert login.status_code == 200
+
+
+def test_issue_aggregation_and_auto_recovery(
+    client: TestClient, admin_headers: dict[str, str]
+) -> None:
+    template = client.post(
+        "/api/v1/templates",
+        headers=admin_headers,
+        json={
+            "code": "issue-lifecycle-test",
+            "name": "问题闭环测试",
+            "description": "验证同类问题归并与自动恢复",
+            "tags": ["test"],
+            "enabled": True,
+            "rules": [
+                {
+                    "name": "测试服务不可用",
+                    "category": "服务可用性",
+                    "data_source": "prometheus",
+                    "query": "sum(up == 0)",
+                    "comparison_operator": "gt",
+                    "threshold": -1,
+                    "severity": "critical",
+                    "weight": 30,
+                    "evaluation_window_seconds": 300,
+                    "aggregation": "max",
+                    "enabled": True,
+                    "sort_order": 10,
+                }
+            ],
+        },
+    )
+    assert template.status_code == 201
+    template_id = template.json()["id"]
+    rule_id = template.json()["rules"][0]["id"]
+
+    for _ in range(2):
+        created = client.post(
+            "/api/v1/runs", headers=admin_headers, json={"template_id": template_id}
+        )
+        run_id = created.json()["id"]
+        assert asyncio.run(claim_run()) == run_id
+        asyncio.run(execute_inspection_run(run_id))
+
+    issues = client.get(
+        "/api/v1/issues",
+        headers=admin_headers,
+        params={"keyword": "测试服务不可用"},
+    ).json()
+    assert issues["total"] == 1
+    assert issues["items"][0]["occurrence_count"] == 2
+    assert issues["items"][0]["status"] == "open"
+
+    updated = client.patch(
+        f"/api/v1/templates/rules/{rule_id}",
+        headers=admin_headers,
+        json={"threshold": 1},
+    )
+    assert updated.status_code == 200
+    created = client.post(
+        "/api/v1/runs", headers=admin_headers, json={"template_id": template_id}
+    )
+    run_id = created.json()["id"]
+    assert asyncio.run(claim_run()) == run_id
+    asyncio.run(execute_inspection_run(run_id))
+
+    issues = client.get(
+        "/api/v1/issues",
+        headers=admin_headers,
+        params={"keyword": "测试服务不可用"},
+    ).json()
+    assert issues["items"][0]["status"] == "resolved"
+    assert "自动恢复" in issues["items"][0]["resolution"]
+

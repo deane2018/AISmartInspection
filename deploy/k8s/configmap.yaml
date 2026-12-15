@@ -1,0 +1,20 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ai-inspection-config
+  namespace: ai-inspection
+data:
+  APP_ENV: production
+  JWT_ALGORITHM: HS256
+  ACCESS_TOKEN_EXPIRE_MINUTES: "480"
+  AUTO_CREATE_TABLES: "false"
+  AUTO_SEED: "true"
+  EMBEDDED_SCHEDULER: "false"
+  EMBEDDED_WORKER: "false"
+  INTEGRATION_MOCK_MODE: "false"
+  PROMETHEUS_URL: http://prometheus.monitoring.svc:9090
+  ALERTMANAGER_URL: http://alertmanager.monitoring.svc:9093
+  ELASTICSEARCH_URL: http://elasticsearch.logging.svc:9200
+  FRONTEND_BASE_URL: https://inspection.example.com
+  CORS_ORIGINS: https://inspection.example.com
+

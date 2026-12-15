@@ -1,0 +1,2 @@
+"""AI smart inspection backend."""
+
