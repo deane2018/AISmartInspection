@@ -116,11 +116,19 @@ async def _send_channel_message(
                 if channel.secret_ciphertext
                 else None
             )
+            keyword = (channel.dingtalk_keyword or "").strip()
+            message_text = message
+            message_title = title
+            if keyword:
+                if keyword not in message_title:
+                    message_title = f"{keyword} | {title}"
+                if keyword not in message_text:
+                    message_text = f"{keyword}\n\n{message}"
             response = await client.post(
                 _dingtalk_url(webhook_url, secret),
                 json={
                     "msgtype": "markdown",
-                    "markdown": {"title": title, "text": message},
+                    "markdown": {"title": message_title, "text": message_text},
                 },
             )
         response.raise_for_status()

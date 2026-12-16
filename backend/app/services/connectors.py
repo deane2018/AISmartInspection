@@ -10,6 +10,7 @@ import httpx
 
 from app.core.config import settings
 from app.models.entities import (
+    ComparisonOperator,
     DataSource,
     InspectionRule,
     IntegrationAuthType,
@@ -26,6 +27,40 @@ class ConnectorValue:
     value: float
     raw_data: dict[str, Any]
     message: str
+
+
+@dataclass(slots=True)
+class ConnectorResource:
+    name: str
+    labels: dict[str, str]
+    actual_value: str
+    triggered: bool
+
+
+def _resource_data(resources: list[ConnectorResource]) -> list[dict[str, Any]]:
+    return [
+        {
+            "name": resource.name,
+            "labels": resource.labels,
+            "actual_value": resource.actual_value,
+            "triggered": resource.triggered,
+        }
+        for resource in resources
+    ]
+
+
+def _safe_labels(labels: dict[str, Any]) -> dict[str, str]:
+    return {
+        str(key): str(value)[:300]
+        for key, value in labels.items()
+        if value is not None
+    }
+
+
+def _prometheus_resource_name(labels: dict[str, str], fallback: str) -> str:
+    preferred = ("instance", "pod", "service", "node", "job", "name")
+    parts = [labels[key] for key in preferred if labels.get(key)]
+    return " / ".join(parts[:2]) if parts else fallback
 
 
 def _url(base: str, path: str) -> str:
@@ -90,14 +125,28 @@ def _aggregate(values: list[float], aggregation: str) -> float:
     return max(values)
 
 
+def _sample_triggered(
+    value: float, operator: ComparisonOperator, threshold: float
+) -> bool:
+    return {
+        ComparisonOperator.GT: value > threshold,
+        ComparisonOperator.GTE: value >= threshold,
+        ComparisonOperator.LT: value < threshold,
+        ComparisonOperator.LTE: value <= threshold,
+        ComparisonOperator.EQ: value == threshold,
+        ComparisonOperator.NE: value != threshold,
+    }[operator]
+
+
 async def query_prometheus(
     rule: InspectionRule, config: IntegrationConfig | None
 ) -> ConnectorValue:
     if settings.integration_mock_mode:
+        mock_value = 1.0 if rule.query.strip() == "kafka_brokers" else 0.0
         return ConnectorValue(
-            value=0.0,
+            value=mock_value,
             raw_data={"mock": True, "query": rule.query},
-            message="Mock 模式：模拟 Prometheus 指标返回 0",
+            message=f"Mock 模式：模拟 Prometheus 指标返回 {mock_value:g}",
         )
     connection = _validate_query_config(config)
     headers, auth = _auth_options(connection)
@@ -106,6 +155,7 @@ async def query_prometheus(
         headers=headers,
         auth=auth,
         verify=connection.verify_tls,
+        trust_env=settings.integration_trust_env,
     ) as client:
         response = await client.get(
             _url(connection.base_url, "/api/v1/query"), params={"query": rule.query}
@@ -117,18 +167,60 @@ async def query_prometheus(
 
     data = payload.get("data", {})
     result_type = data.get("resultType")
-    values: list[float] = []
+    resources: list[ConnectorResource] = []
     if result_type == "scalar":
-        values = [float(data["result"][1])]
+        scalar_value = float(data["result"][1])
+        resources = [
+            ConnectorResource(
+                name="全局查询结果",
+                labels={},
+                actual_value=f"{scalar_value:g}",
+                triggered=_sample_triggered(
+                    scalar_value,
+                    rule.comparison_operator,
+                    float(rule.threshold or 0),
+                ),
+            )
+        ]
     elif result_type == "vector":
-        values = [float(item["value"][1]) for item in data.get("result", [])]
+        for index, item in enumerate(data.get("result", [])):
+            labels = _safe_labels(item.get("metric", {}))
+            sample_value = float(item["value"][1])
+            resources.append(
+                ConnectorResource(
+                    name=_prometheus_resource_name(labels, f"时间序列 {index + 1}"),
+                    labels=labels,
+                    actual_value=f"{sample_value:g}",
+                    triggered=_sample_triggered(
+                        sample_value,
+                        rule.comparison_operator,
+                        float(rule.threshold or 0),
+                    ),
+                )
+            )
     else:
         raise ConnectorError(f"不支持的 Prometheus 返回类型: {result_type}")
 
+    values = [float(resource.actual_value) for resource in resources]
     value = _aggregate(values, rule.aggregation)
+    reverse = rule.comparison_operator.value not in {"lt", "lte"}
+    resources.sort(
+        key=lambda resource: (
+            not resource.triggered,
+            -float(resource.actual_value)
+            if reverse
+            else float(resource.actual_value),
+        )
+    )
+    resources = resources[:50]
     return ConnectorValue(
         value=value,
-        raw_data={"result_type": result_type, "sample_count": len(values)},
+        raw_data={
+            "result_type": result_type,
+            "sample_count": len(values),
+            "resources": _resource_data(resources),
+            "resources_truncated": len(values) > len(resources),
+        },
         message=f"Prometheus 查询返回 {len(values)} 个样本，聚合值为 {value:g}",
     )
 
@@ -165,6 +257,7 @@ async def query_alertmanager(
         headers=headers,
         auth=auth,
         verify=connection.verify_tls,
+        trust_env=settings.integration_trust_env,
     ) as client:
         response = await client.get(
             _url(connection.base_url, "/api/v2/alerts"), params=params
@@ -173,9 +266,26 @@ async def query_alertmanager(
         alerts = response.json()
 
     matched = [item for item in alerts if _alert_matches(item, labels)]
+    resources = []
+    for index, alert in enumerate(matched[:50]):
+        alert_labels = _safe_labels(alert.get("labels", {}))
+        alert_name = alert_labels.get("alertname") or f"活跃告警 {index + 1}"
+        resources.append(
+            ConnectorResource(
+                name=_prometheus_resource_name(alert_labels, alert_name),
+                labels=alert_labels,
+                actual_value="1",
+                triggered=True,
+            )
+        )
     return ConnectorValue(
         value=float(len(matched)),
-        raw_data={"matched_alert_count": len(matched), "labels": labels},
+        raw_data={
+            "matched_alert_count": len(matched),
+            "labels": labels,
+            "resources": _resource_data(resources),
+            "resources_truncated": len(matched) > len(resources),
+        },
         message=f"Alertmanager 当前匹配到 {len(matched)} 条活跃告警",
     )
 
@@ -217,7 +327,17 @@ async def query_elasticsearch(
         },
     )
     request_body = {
-        "size": 0,
+        "size": 20,
+        "_source": [
+            "@timestamp",
+            "service.name",
+            "kubernetes.pod.name",
+            "kubernetes.container.name",
+            "host.name",
+            "host.hostname",
+            "container.name",
+            "log.level",
+        ],
         "track_total_hits": True,
         "query": query_body,
     }
@@ -227,6 +347,7 @@ async def query_elasticsearch(
         headers=headers,
         auth=auth,
         verify=connection.verify_tls,
+        trust_env=settings.integration_trust_env,
     ) as client:
         response = await client.post(
             _url(connection.base_url, f"/{index}/_search"), json=request_body
@@ -236,9 +357,38 @@ async def query_elasticsearch(
 
     total = payload.get("hits", {}).get("total", 0)
     count = total.get("value", 0) if isinstance(total, dict) else int(total)
+    resources = []
+    for index, hit in enumerate(payload.get("hits", {}).get("hits", [])[:20]):
+        source = hit.get("_source") or {}
+        safe_labels = {
+            key: str(value)[:300]
+            for key, value in source.items()
+            if value not in (None, "", [])
+        }
+        safe_labels["_index"] = str(hit.get("_index", index))
+        safe_labels["_id"] = str(hit.get("_id", ""))
+        name = (
+            safe_labels.get("service.name")
+            or safe_labels.get("kubernetes.pod.name")
+            or safe_labels.get("host.name")
+            or f"{safe_labels['_index']} / {safe_labels['_id']}"
+        )
+        resources.append(
+            ConnectorResource(
+                name=name,
+                labels=safe_labels,
+                actual_value=str(safe_labels.get("log.level", "命中")),
+                triggered=True,
+            )
+        )
     return ConnectorValue(
         value=float(count),
-        raw_data={"index": index, "hit_count": count},
+        raw_data={
+            "index": index,
+            "hit_count": count,
+            "resources": _resource_data(resources),
+            "resources_truncated": count > len(resources),
+        },
         message=f"Elasticsearch 索引 {index} 命中 {count} 条日志",
     )
 
@@ -315,6 +465,7 @@ async def check_integration(
             headers=headers,
             auth=auth,
             verify=config.verify_tls,
+            trust_env=settings.integration_trust_env,
         ) as client:
             response = await client.get(
                 _url(config.base_url, _health_path(config.source))

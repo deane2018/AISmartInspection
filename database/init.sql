@@ -201,6 +201,7 @@ CREATE TABLE IF NOT EXISTS notification_channel (
   type VARCHAR(16) NOT NULL,
   webhook_ciphertext TEXT NOT NULL,
   secret_ciphertext TEXT NULL,
+  dingtalk_keyword VARCHAR(100) NULL,
   enabled BOOLEAN NOT NULL DEFAULT TRUE,
   notify_on_warning BOOLEAN NOT NULL DEFAULT FALSE,
   notify_on_critical BOOLEAN NOT NULL DEFAULT TRUE,
@@ -254,8 +255,8 @@ INSERT INTO inspection_template (
 )
 SELECT
   'platform-core',
-  'Kubernetes 核心平台巡检',
-  '覆盖节点资源、服务可用性、严重告警和错误日志的基线巡检模板。',
+  '核心平台综合巡检',
+  '覆盖 Node 主机、Kubernetes Pod、数据中间件、服务可用性、严重告警和错误日志的综合基线巡检模板。',
   JSON_ARRAY('k8s', 'baseline', 'production'),
   TRUE,
   NULL
@@ -268,7 +269,7 @@ INSERT INTO inspection_rule (
   threshold, severity, weight, evaluation_window_seconds, aggregation,
   description, suggestion, enabled, sort_order
 )
-SELECT @template_id, '节点 CPU 使用率过高', '主机资源', 'prometheus',
+SELECT @template_id, '节点 CPU 使用率过高', 'Node 主机', 'prometheus',
   '100 - (avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100)',
   'gt', 85, 'warning', 15, 300, 'max',
   '节点 CPU 使用率超过 85% 将持续影响业务响应。',
@@ -282,7 +283,7 @@ INSERT INTO inspection_rule (
   threshold, severity, weight, evaluation_window_seconds, aggregation,
   description, suggestion, enabled, sort_order
 )
-SELECT @template_id, '节点内存使用率过高', '主机资源', 'prometheus',
+SELECT @template_id, '节点内存使用率过高', 'Node 主机', 'prometheus',
   '100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)',
   'gt', 90, 'critical', 25, 300, 'max',
   '节点可用内存不足可能触发 OOMKilled 和 Pod 漂移。',
@@ -297,7 +298,7 @@ INSERT INTO inspection_rule (
   description, suggestion, enabled, sort_order
 )
 SELECT @template_id, '存在 Down 的采集目标', '服务可用性', 'prometheus',
-  'sum(up == 0)', 'gt', 0, 'critical', 30, 300, 'max',
+  'up == bool 0', 'gt', 0, 'critical', 30, 300, 'max',
   'Prometheus 采集目标不可用会导致观测盲区。',
   '检查目标端口、ServiceMonitor、网络策略和 Pod 状态。', TRUE, 30
 WHERE NOT EXISTS (
@@ -330,6 +331,91 @@ SELECT @template_id, '应用错误日志突增', '应用日志', 'elasticsearch'
 WHERE NOT EXISTS (
   SELECT 1 FROM inspection_rule WHERE template_id = @template_id AND name = '应用错误日志突增'
 );
+
+INSERT INTO inspection_rule (
+  template_id, name, category, data_source, query, comparison_operator,
+  threshold, severity, weight, evaluation_window_seconds, aggregation,
+  description, suggestion, enabled, sort_order
+)
+SELECT
+  @template_id, r.name, r.category, r.data_source, r.query, r.comparison_operator,
+  r.threshold, r.severity, r.weight, 300, r.aggregation,
+  r.description, r.suggestion, TRUE, r.sort_order
+FROM (
+  SELECT
+    '节点磁盘使用率过高' AS name, 'Node 主机' AS category,
+    'prometheus' AS data_source,
+    '100 * (1 - node_filesystem_avail_bytes{mountpoint="/",fstype!~"tmpfs|overlay"} / node_filesystem_size_bytes{mountpoint="/",fstype!~"tmpfs|overlay"})' AS query,
+    'gt' AS comparison_operator, CAST(90 AS DECIMAL(18,4)) AS threshold,
+    'critical' AS severity, 25 AS weight, 'max' AS aggregation,
+    '节点根文件系统可用空间低于 10%，可能导致写入失败或服务不可用。' AS description,
+    '检查磁盘占用目录、容器日志、镜像缓存和卷使用量，清理或扩容节点磁盘。' AS suggestion,
+    60 AS sort_order
+  UNION ALL
+  SELECT
+    '节点 inode 使用率过高', 'Node 主机', 'prometheus',
+    '100 * (1 - node_filesystem_files_free{mountpoint="/",fstype!~"tmpfs|overlay"} / node_filesystem_files{mountpoint="/",fstype!~"tmpfs|overlay"})',
+    'gt', 85, 'warning', 15, 'max',
+    '节点文件系统 inode 接近耗尽时会阻止创建新文件。',
+    '查找大量小文件和已删除但仍被进程占用的文件，清理或迁移数据。',
+    70
+  UNION ALL
+  SELECT
+    'Kubernetes Pod 未就绪', 'Kubernetes Pod', 'prometheus',
+    '(kube_pod_status_ready{condition="true"} == bool 0) and on(namespace,pod) (kube_pod_status_phase{phase!~"Succeeded|Failed"} == 1)',
+    'gt', 0, 'critical', 30, 'max',
+    '存在尚未进入 Ready 状态的运行中 Pod。',
+    '查看 Pod 描述、容器状态、事件、探针和调度约束，确认无法就绪的原因。',
+    100
+  UNION ALL
+  SELECT
+    'Kubernetes Pod 处于 Failed 或 Unknown', 'Kubernetes Pod', 'prometheus',
+    'kube_pod_status_phase{phase=~"Failed|Unknown"} == 1',
+    'gt', 0, 'critical', 30, 'max',
+    '存在 Failed 或 Unknown 状态的 Pod，可能已经无法运行或失去状态上报。',
+    '结合 Pod 事件、容器退出码和节点状态定位原因，并确认控制器是否完成重建。',
+    110
+  UNION ALL
+  SELECT
+    'Kubernetes 容器频繁重启', 'Kubernetes Pod', 'prometheus',
+    'increase(kube_pod_container_status_restarts_total[15m])',
+    'gt', 3, 'warning', 20, 'max',
+    '容器在 15 分钟内重启超过 3 次，可能影响服务稳定性。',
+    '检查终止原因、OOMKilled、启动探针、依赖连接和最近配置变更。',
+    120
+  UNION ALL
+  SELECT
+    'MySQL 实例不可用', '数据中间件', 'prometheus', 'mysql_up == bool 0',
+    'gt', 0, 'critical', 30, 'max',
+    'MySQL Exporter 报告一个或多个 MySQL 实例不可采集。',
+    '检查 MySQL 实例进程、连接数、账号权限、网络和 Exporter 日志。',
+    300
+  UNION ALL
+  SELECT
+    'Redis 实例不可用', '数据中间件', 'prometheus', 'redis_up == bool 0',
+    'gt', 0, 'critical', 30, 'max',
+    'Redis Exporter 报告一个或多个 Redis 实例不可用。',
+    '检查 Redis 主从状态、内存上限、认证配置、网络和 Exporter 日志。',
+    310
+  UNION ALL
+  SELECT
+    'Kafka Broker 数量异常', '数据中间件', 'prometheus', 'kafka_brokers',
+    'lt', 1, 'critical', 35, 'max',
+    'Kafka Exporter 未发现可用 Broker，集群可能不可用。',
+    '检查 Broker 进程、集群注册状态、网络连通性和 Kafka Exporter 配置。',
+    320
+  UNION ALL
+  SELECT
+    'Kafka 分区副本不足', '数据中间件', 'prometheus',
+    'kafka_topic_partition_under_replicated_partition',
+    'gt', 0, 'critical', 25, 'max',
+    'Kafka 存在副本数不足的分区，数据可用性和写入可靠性下降。',
+    '检查离线 Broker、ISR 收缩原因、Controller 状态和副本恢复进度。',
+    330
+) AS r
+LEFT JOIN inspection_rule AS existing
+  ON existing.template_id = @template_id AND existing.name = r.name
+WHERE existing.id IS NULL;
 
 INSERT INTO inspection_task (
   name, description, template_id, cron_expression, schedule_enabled, timezone,

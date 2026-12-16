@@ -31,6 +31,12 @@ async function load(silent = false) {
   try {
     const response = await api.get<RunDetail>(`/runs/${route.params.id}`)
     run.value = response.data
+    if (expanded.value === null) {
+      const firstFinding = response.data.results.find((item) =>
+        ['warning', 'critical'].includes(item.status),
+      )
+      if (firstFinding) expanded.value = firstFinding.id
+    }
     error.value = ''
   } catch (reason) {
     error.value = errorMessage(reason)
@@ -53,6 +59,10 @@ async function retry() {
 
 function resultIcon(status: InspectionResult['status']) {
   return { pass: '✓', warning: '!', critical: '×', error: '!', skipped: '—' }[status]
+}
+
+function labelEntries(labels: Record<string, string>) {
+  return Object.entries(labels).filter(([key]) => !['_id', '_index'].includes(key))
 }
 
 onMounted(() => {
@@ -112,7 +122,11 @@ onBeforeUnmount(() => window.clearInterval(timer))
               <div class="result-copy">
                 <div class="result-title"><strong>{{ result.rule_name }}</strong><StatusBadge :status="result.status" /></div>
                 <p>{{ result.message }}</p>
-                <div class="result-meta"><span>数据源 {{ result.data_source }}</span><span>耗时 {{ result.duration_ms }}ms</span></div>
+                <div class="result-meta">
+                  <span>数据源 {{ result.data_source }}</span>
+                  <span>耗时 {{ result.duration_ms }}ms</span>
+                  <span v-if="result.resource_values.length">{{ result.resource_values.length }} 个资源</span>
+                </div>
               </div>
               <div class="values">
                 <div><span>实际值</span><strong>{{ result.actual_value ?? '—' }}</strong></div>
@@ -121,8 +135,53 @@ onBeforeUnmount(() => window.clearInterval(timer))
               <span class="expand">{{ expanded === result.id ? '−' : '+' }}</span>
             </button>
             <div v-if="expanded === result.id" class="result-detail">
+              <div v-if="result.resource_values.length" class="resource-block">
+                <div class="resource-head">
+                  <div>
+                    <span>资源明细</span>
+                    <p>规则命中的具体资源及其实际值</p>
+                  </div>
+                  <small v-if="result.raw_data?.resources_truncated">仅展示部分资源</small>
+                </div>
+                <div class="resource-table-wrap">
+                  <table class="resource-table">
+                    <thead>
+                      <tr><th>资源</th><th>实际值</th><th>标签与属性</th></tr>
+                    </thead>
+                    <tbody>
+                      <tr
+                        v-for="resource in result.resource_values"
+                        :key="`${resource.name}-${JSON.stringify(resource.labels)}`"
+                        :class="{ 'resource-triggered': resource.triggered }"
+                      >
+                        <td>
+                          <div class="resource-name">
+                            <strong>{{ resource.name }}</strong>
+                            <span v-if="resource.triggered">触发</span>
+                          </div>
+                        </td>
+                        <td><span class="resource-value">{{ resource.actual_value }}</span></td>
+                        <td>
+                          <div class="label-list">
+                            <span v-for="[key, value] in labelEntries(resource.labels)" :key="key">
+                              <b>{{ key }}</b>{{ value }}
+                            </span>
+                            <small v-if="!labelEntries(resource.labels).length">无附加标签</small>
+                          </div>
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+              <div v-else-if="['warning', 'critical'].includes(result.status)" class="no-resource">
+                该历史巡检结果未采集资源明细；重新执行巡检后可查看具体资源。
+              </div>
               <div v-if="result.suggestion"><span>处置建议</span><p>{{ result.suggestion }}</p></div>
-              <div v-if="result.raw_data"><span>原始数据</span><pre>{{ JSON.stringify(result.raw_data, null, 2) }}</pre></div>
+              <details v-if="result.raw_data" class="raw-data">
+                <summary>查看原始响应数据</summary>
+                <pre>{{ JSON.stringify(result.raw_data, null, 2) }}</pre>
+              </details>
             </div>
           </article>
         </div>
@@ -157,6 +216,31 @@ onBeforeUnmount(() => window.clearInterval(timer))
 .result-detail { background: #f8fafd; border-radius: 9px; padding: 13px 16px; margin: 0 0 14px 45px; font-size: 10px; }
 .result-detail span { color: #71809a; font-weight: 700; }.result-detail p { color: #536078; line-height: 1.65; margin: 5px 0 0; }
 .result-detail pre { background: #111c35; color: #cbd7ea; border-radius: 7px; padding: 10px; overflow: auto; font-size: 9px; max-height: 180px; }
+.resource-block { margin-bottom: 16px; }
+.resource-head { display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 9px; }
+.resource-head span { color: #4e5f7c; font-size: 11px; }
+.resource-head p { margin: 3px 0 0; color: #8995aa; font-size: 8px; }
+.resource-head small { color: #9a84b8; background: #f3eef9; border-radius: 5px; padding: 3px 6px; font-size: 8px; }
+.resource-table-wrap { overflow-x: auto; border: 1px solid #e5eaf2; border-radius: 9px; background: white; }
+.resource-table { width: 100%; border-collapse: collapse; min-width: 620px; }
+.resource-table th { text-align: left; padding: 8px 10px; background: #f5f8fc; color: #8490a5; font-size: 8px; text-transform: uppercase; letter-spacing: .04em; border-bottom: 1px solid #e8edf4; }
+.resource-table td { padding: 10px; border-bottom: 1px solid #eef1f6; vertical-align: top; font-size: 9px; }
+.resource-table tr:last-child td { border-bottom: 0; }
+.resource-table td:first-child { width: 25%; }
+.resource-table td:nth-child(2) { width: 18%; }
+.resource-table td strong { color: #3e4d67; font-size: 10px; font-weight: 650; }
+.resource-name { display: flex; align-items: center; gap: 6px; }
+.resource-name span { border-radius: 5px; padding: 2px 5px; background: #fdebed; color: #bf3548; font-size: 7px; font-weight: 700; }
+.resource-triggered { background: #fffafb; }
+.resource-value { display: inline-flex; padding: 4px 8px; border-radius: 6px; background: #edf3ff; color: #2d63c7; font-family: "Cascadia Code", monospace; font-weight: 700; font-size: 10px; }
+.label-list { display: flex; flex-wrap: wrap; gap: 5px; }
+.label-list span { display: inline-flex; gap: 4px; padding: 3px 6px; background: #f2f5f9; color: #65738a; border-radius: 5px; font-size: 8px; font-weight: 500; }
+.label-list b { color: #8894a7; font-weight: 600; }
+.label-list small { color: #9da7b8; }
+.no-resource { margin-bottom: 13px; border-radius: 8px; padding: 10px 12px; background: #fff7e9; color: #956419; font-size: 9px; }
+.raw-data { margin-top: 12px; }
+.raw-data summary { cursor: pointer; color: #748199; font-size: 9px; font-weight: 600; }
+.raw-data pre { margin-top: 8px; }
 .executing { padding: 35px; display: flex; gap: 15px; justify-content: center; align-items: center; }
 .exec-pulse { width: 42px; height: 42px; border-radius: 50%; background: #eaf2ff; display: grid; place-items: center; }
 .exec-pulse span { width: 12px; height: 12px; border-radius: 50%; background: var(--blue-500); animation: pulse 1.4s infinite; }

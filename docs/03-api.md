@@ -117,7 +117,7 @@ Content-Type: application/json
 
 ### GET `/dashboard`
 
-返回整体状态、风险评分、集成状态、问题统计、最近运行、7 日趋势和组件状态。
+返回整体状态、风险评分、集成最近测试快照、问题统计、最近运行、7 日趋势和组件状态。该接口不访问外部观测系统；`integration_status.tested_at` 表示快照时间。
 
 ```json
 {
@@ -293,6 +293,31 @@ Content-Type: application/json
 
 结果状态：`pass/warning/critical/error/skipped`。
 
+每条规则结果除聚合 `actual_value` 外，还返回 `resource_values`：
+
+```json
+{
+  "actual_value": "91.5",
+  "resource_values": [
+    {
+      "name": "node-a / node",
+      "labels": {
+        "instance": "node-a",
+        "job": "node"
+      },
+      "actual_value": "91.5",
+      "triggered": true
+    }
+  ]
+}
+```
+
+- Prometheus 保存向量结果的标签和每个样本实际值，最多返回 50 条。
+- `triggered` 表示该资源样本本身是否越过规则阈值；触发资源排在列表前面，聚合实际值仍保存在结果主字段中。
+- Alertmanager 返回匹配告警的标签，每条活跃告警实际值为 `1`。
+- Elasticsearch 最多返回 20 条资源的服务、Pod、主机、索引和时间等安全字段，不保存日志正文。
+- PromQL 需要通过 `by (instance)`、`by (pod, service)` 等方式保留资源标签，才能在结果中展示对应资源。
+
 ## 9. 风险问题
 
 | 方法 | 路径 | 权限 | 说明 |
@@ -321,7 +346,7 @@ Content-Type: application/json
 }
 ```
 
-## 10. 系统集成与通知
+## 10. 系统管理与通知
 
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
@@ -382,6 +407,7 @@ Content-Type: application/json
   "type": "wecom",
   "webhook_url": "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...",
   "secret": null,
+  "dingtalk_keyword": null,
   "enabled": true,
   "notify_on_warning": false,
   "notify_on_critical": true,
@@ -390,6 +416,21 @@ Content-Type: application/json
 ```
 
 `webhook_url` 和 `secret` 不会出现在查询响应中。
+
+钉钉机器人启用“自定义关键词”安全校验时必须配置相同的 `dingtalk_keyword`：
+
+```json
+{
+  "name": "生产运维钉钉群",
+  "type": "dingtalk",
+  "webhook_url": "https://oapi.dingtalk.com/robot/send?access_token=...",
+  "secret": "SEC...",
+  "dingtalk_keyword": "运维巡检",
+  "enabled": true
+}
+```
+
+系统发送测试消息和巡检通知时会自动把关键词加入消息标题与正文。`secret` 加密保存且永不返回；`dingtalk_keyword` 会返回给页面供编辑查看。
 
 ## 11. 审计
 

@@ -38,6 +38,7 @@ class Settings(BaseSettings):
     elasticsearch_api_key: str = ""
     integration_timeout_seconds: float = 8.0
     integration_mock_mode: bool = False
+    integration_trust_env: bool = False
 
     scheduler_enabled: bool = True
     embedded_scheduler: bool = True

@@ -11,6 +11,7 @@ class ChannelCreate(BaseModel):
     type: NotificationType
     webhook_url: str = Field(min_length=10, max_length=2048)
     secret: str | None = Field(default=None, max_length=512)
+    dingtalk_keyword: str | None = Field(default=None, max_length=100)
     enabled: bool = True
     notify_on_warning: bool = False
     notify_on_critical: bool = True
@@ -21,6 +22,7 @@ class ChannelUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=100)
     webhook_url: str | None = Field(default=None, min_length=10, max_length=2048)
     secret: str | None = Field(default=None, max_length=512)
+    dingtalk_keyword: str | None = Field(default=None, max_length=100)
     enabled: bool | None = None
     notify_on_warning: bool | None = None
     notify_on_critical: bool | None = None
@@ -31,6 +33,7 @@ class ChannelOut(ORMModel):
     id: int
     name: str
     type: NotificationType
+    dingtalk_keyword: str | None
     enabled: bool
     notify_on_warning: bool
     notify_on_critical: bool

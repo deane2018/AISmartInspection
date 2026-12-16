@@ -5,7 +5,6 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import admin_user, get_current_user, get_request_meta, operator_user
-from app.api.endpoints.dashboard import get_integration_statuses
 from app.db.base import utcnow
 from app.db.session import get_db
 from app.models.entities import (
@@ -34,9 +33,10 @@ from app.services.connectors import (
     check_integration,
     encrypt_secret,
 )
+from app.services.integration_health import live_integration_statuses
 from app.services.notifications import send_test_message
 
-router = APIRouter(prefix="/integrations", tags=["系统集成"])
+router = APIRouter(prefix="/integrations", tags=["系统管理"])
 
 
 @router.get("/status", response_model=list[IntegrationStatus])
@@ -44,7 +44,7 @@ async def integration_status(
     _: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> list[IntegrationStatus]:
-    return await get_integration_statuses(session)
+    return await live_integration_statuses(session)
 
 
 def _config_out(config: IntegrationConfig) -> IntegrationConfigOut:
@@ -285,6 +285,11 @@ async def create_channel(
         type=payload.type,
         webhook_ciphertext=encrypt_secret(payload.webhook_url),
         secret_ciphertext=encrypt_secret(payload.secret) if payload.secret else None,
+        dingtalk_keyword=(
+            (payload.dingtalk_keyword or "").strip() or None
+            if payload.type.value == "dingtalk"
+            else None
+        ),
         enabled=payload.enabled,
         notify_on_warning=payload.notify_on_warning,
         notify_on_critical=payload.notify_on_critical,
@@ -328,6 +333,8 @@ async def update_channel(
         channel.webhook_ciphertext = encrypt_secret(webhook_url)
     if secret is not None:
         channel.secret_ciphertext = encrypt_secret(secret) if secret else None
+    if "dingtalk_keyword" in data:
+        data["dingtalk_keyword"] = (data["dingtalk_keyword"] or "").strip() or None
     for key, value in data.items():
         setattr(channel, key, value)
     request_id, ip_address = get_request_meta(request)

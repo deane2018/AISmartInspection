@@ -165,6 +165,13 @@ class RunOut(ORMModel):
     created_at: datetime
 
 
+class ResourceValueOut(BaseModel):
+    name: str
+    labels: dict[str, str] = Field(default_factory=dict)
+    actual_value: str
+    triggered: bool = True
+
+
 class ResultOut(ORMModel):
     id: int
     rule_id: int | None
@@ -177,6 +184,7 @@ class ResultOut(ORMModel):
     suggestion: str | None
     duration_ms: int
     raw_data: dict[str, Any] | None
+    resource_values: list[ResourceValueOut] = Field(default_factory=list)
 
 
 class RunDetail(RunOut):

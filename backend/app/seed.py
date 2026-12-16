@@ -22,6 +22,147 @@ from app.services.scheduling import next_cron_time
 
 logger = logging.getLogger(__name__)
 
+PLATFORM_EXTRA_RULES = [
+    {
+        "name": "节点磁盘使用率过高",
+        "category": "Node 主机",
+        "data_source": DataSource.PROMETHEUS,
+        "query": (
+            '100 * (1 - node_filesystem_avail_bytes{mountpoint="/",'
+            'fstype!~"tmpfs|overlay"} / node_filesystem_size_bytes{mountpoint="/",'
+            'fstype!~"tmpfs|overlay"})'
+        ),
+        "comparison_operator": ComparisonOperator.GT,
+        "threshold": Decimal("90"),
+        "severity": RuleSeverity.CRITICAL,
+        "weight": 25,
+        "aggregation": "max",
+        "description": "节点根文件系统可用空间低于 10%，可能导致写入失败或服务不可用。",
+        "suggestion": "检查磁盘占用目录、容器日志、镜像缓存和卷使用量，清理或扩容节点磁盘。",
+        "sort_order": 60,
+    },
+    {
+        "name": "节点 inode 使用率过高",
+        "category": "Node 主机",
+        "data_source": DataSource.PROMETHEUS,
+        "query": (
+            "100 * (1 - node_filesystem_files_free{mountpoint=\"/\","
+            "fstype!~\"tmpfs|overlay\"} / node_filesystem_files{mountpoint=\"/\","
+            "fstype!~\"tmpfs|overlay\"})"
+        ),
+        "comparison_operator": ComparisonOperator.GT,
+        "threshold": Decimal("85"),
+        "severity": RuleSeverity.WARNING,
+        "weight": 15,
+        "aggregation": "max",
+        "description": "节点文件系统 inode 接近耗尽时会阻止创建新文件。",
+        "suggestion": "查找大量小文件和已删除但仍被进程占用的文件，清理或迁移数据。",
+        "sort_order": 70,
+    },
+    {
+        "name": "Kubernetes Pod 未就绪",
+        "category": "Kubernetes Pod",
+        "data_source": DataSource.PROMETHEUS,
+        "query": (
+            '(kube_pod_status_ready{condition="true"} == bool 0) '
+            'and on(namespace,pod) '
+            '(kube_pod_status_phase{phase!~"Succeeded|Failed"} == 1)'
+        ),
+        "comparison_operator": ComparisonOperator.GT,
+        "threshold": Decimal("0"),
+        "severity": RuleSeverity.CRITICAL,
+        "weight": 30,
+        "aggregation": "max",
+        "description": "存在尚未进入 Ready 状态的运行中 Pod。",
+        "suggestion": "查看 Pod 描述、容器状态、事件、探针和调度约束，确认无法就绪的原因。",
+        "sort_order": 100,
+    },
+    {
+        "name": "Kubernetes Pod 处于 Failed 或 Unknown",
+        "category": "Kubernetes Pod",
+        "data_source": DataSource.PROMETHEUS,
+        "query": 'kube_pod_status_phase{phase=~"Failed|Unknown"} == 1',
+        "comparison_operator": ComparisonOperator.GT,
+        "threshold": Decimal("0"),
+        "severity": RuleSeverity.CRITICAL,
+        "weight": 30,
+        "aggregation": "max",
+        "description": "存在 Failed 或 Unknown 状态的 Pod，可能已经无法运行或失去状态上报。",
+        "suggestion": "结合 Pod 事件、容器退出码和节点状态定位原因，并确认控制器是否完成重建。",
+        "sort_order": 110,
+    },
+    {
+        "name": "Kubernetes 容器频繁重启",
+        "category": "Kubernetes Pod",
+        "data_source": DataSource.PROMETHEUS,
+        "query": "increase(kube_pod_container_status_restarts_total[15m])",
+        "comparison_operator": ComparisonOperator.GT,
+        "threshold": Decimal("3"),
+        "severity": RuleSeverity.WARNING,
+        "weight": 20,
+        "aggregation": "max",
+        "description": "容器在 15 分钟内重启超过 3 次，可能影响服务稳定性。",
+        "suggestion": "检查终止原因、OOMKilled、启动探针、依赖连接和最近配置变更。",
+        "sort_order": 120,
+    },
+    {
+        "name": "MySQL 实例不可用",
+        "category": "数据中间件",
+        "data_source": DataSource.PROMETHEUS,
+        "query": "mysql_up == bool 0",
+        "comparison_operator": ComparisonOperator.GT,
+        "threshold": Decimal("0"),
+        "severity": RuleSeverity.CRITICAL,
+        "weight": 30,
+        "aggregation": "max",
+        "description": "MySQL Exporter 报告一个或多个 MySQL 实例不可采集。",
+        "suggestion": "检查 MySQL 实例进程、连接数、账号权限、网络和 Exporter 日志。",
+        "sort_order": 300,
+    },
+    {
+        "name": "Redis 实例不可用",
+        "category": "数据中间件",
+        "data_source": DataSource.PROMETHEUS,
+        "query": "redis_up == bool 0",
+        "comparison_operator": ComparisonOperator.GT,
+        "threshold": Decimal("0"),
+        "severity": RuleSeverity.CRITICAL,
+        "weight": 30,
+        "aggregation": "max",
+        "description": "Redis Exporter 报告一个或多个 Redis 实例不可用。",
+        "suggestion": "检查 Redis 主从状态、内存上限、认证配置、网络和 Exporter 日志。",
+        "sort_order": 310,
+    },
+    {
+        "name": "Kafka Broker 数量异常",
+        "category": "数据中间件",
+        "data_source": DataSource.PROMETHEUS,
+        "query": "kafka_brokers",
+        "comparison_operator": ComparisonOperator.LT,
+        "threshold": Decimal("1"),
+        "severity": RuleSeverity.CRITICAL,
+        "weight": 35,
+        "aggregation": "max",
+        "description": "Kafka Exporter 未发现可用 Broker，集群可能不可用。",
+        "suggestion": "检查 Broker 进程、集群注册状态、网络连通性和 Kafka Exporter 配置。",
+        "sort_order": 320,
+    },
+    {
+        "name": "Kafka 分区副本不足",
+        "category": "数据中间件",
+        "data_source": DataSource.PROMETHEUS,
+        "query": "kafka_topic_partition_under_replicated_partition",
+        "comparison_operator": ComparisonOperator.GT,
+        "threshold": Decimal("0"),
+        "severity": RuleSeverity.CRITICAL,
+        "weight": 25,
+        "aggregation": "max",
+        "description": "Kafka 存在副本数不足的分区，数据可用性和写入可靠性下降。",
+        "suggestion": "检查离线 Broker、ISR 收缩原因、Controller 状态和副本恢复进度。",
+        "sort_order": 330,
+    },
+]
+
 
 async def seed_database(session: AsyncSession) -> None:
     await ensure_integration_configs(session)
@@ -55,15 +196,18 @@ async def seed_database(session: AsyncSession) -> None:
     if template is None:
         template = InspectionTemplate(
             code="platform-core",
-            name="Kubernetes 核心平台巡检",
-            description="覆盖节点资源、服务可用性、严重告警和错误日志的基线巡检模板。",
+            name="核心平台综合巡检",
+            description=(
+                "覆盖 Node 主机、Kubernetes Pod、数据中间件、服务可用性、"
+                "严重告警和错误日志的综合基线巡检模板。"
+            ),
             tags=["k8s", "baseline", "production"],
             enabled=True,
             created_by_id=admin.id,
             rules=[
                 InspectionRule(
                     name="节点 CPU 使用率过高",
-                    category="主机资源",
+                    category="Node 主机",
                     data_source=DataSource.PROMETHEUS,
                     query=(
                         '100 - (avg by (instance) '
@@ -80,7 +224,7 @@ async def seed_database(session: AsyncSession) -> None:
                 ),
                 InspectionRule(
                     name="节点内存使用率过高",
-                    category="主机资源",
+                    category="Node 主机",
                     data_source=DataSource.PROMETHEUS,
                     query=(
                         "100 * (1 - node_memory_MemAvailable_bytes "
@@ -99,7 +243,7 @@ async def seed_database(session: AsyncSession) -> None:
                     name="存在 Down 的采集目标",
                     category="服务可用性",
                     data_source=DataSource.PROMETHEUS,
-                    query="sum(up == 0)",
+                    query="up == bool 0",
                     comparison_operator=ComparisonOperator.GT,
                     threshold=Decimal("0"),
                     severity=RuleSeverity.CRITICAL,
@@ -146,6 +290,19 @@ async def seed_database(session: AsyncSession) -> None:
         session.add(template)
         await session.flush()
         logger.info("Default inspection template created")
+    elif template.name == "Kubernetes 核心平台巡检":
+        template.name = "核心平台综合巡检"
+        template.description = (
+            "覆盖 Node 主机、Kubernetes Pod、数据中间件、服务可用性、"
+            "严重告警和错误日志的综合基线巡检模板。"
+        )
+
+    existing_rule_names = {rule.name for rule in template.rules}
+    for definition in PLATFORM_EXTRA_RULES:
+        if definition["name"] in existing_rule_names:
+            continue
+        session.add(InspectionRule(template_id=template.id, **definition))
+    await session.flush()
 
     task = await session.scalar(
         select(InspectionTask).where(InspectionTask.name == "核心平台每 6 小时巡检")

@@ -279,6 +279,13 @@ class InspectionResult(Base, TimestampMixin):
 
     run: Mapped[InspectionRun] = relationship(back_populates="results")
 
+    @property
+    def resource_values(self) -> list[dict[str, Any]]:
+        if not isinstance(self.raw_data, dict):
+            return []
+        resources = self.raw_data.get("resources")
+        return resources if isinstance(resources, list) else []
+
 
 class InspectionIssue(Base, TimestampMixin):
     __tablename__ = "inspection_issue"
@@ -357,6 +364,7 @@ class NotificationChannel(Base, TimestampMixin):
     )
     webhook_ciphertext: Mapped[str] = mapped_column(Text, nullable=False)
     secret_ciphertext: Mapped[str | None] = mapped_column(Text)
+    dingtalk_keyword: Mapped[str | None] = mapped_column(String(100))
     enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     notify_on_warning: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     notify_on_critical: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)

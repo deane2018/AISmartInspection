@@ -24,11 +24,11 @@ const tabs = [
   <div>
     <div class="page-head">
       <div>
-        <h1>系统集成</h1>
-        <p>统一管理巡检依赖的观测数据源与通知渠道。</p>
+        <h1>系统管理</h1>
+        <p>管理巡检依赖的数据连接与消息通知，让平台接入保持清晰、可靠。</p>
       </div>
     </div>
-    <nav class="section-tabs panel" aria-label="系统集成目录">
+    <nav class="section-tabs panel" aria-label="系统管理目录">
       <button
         v-for="tab in tabs"
         :key="tab.to"
@@ -47,41 +47,54 @@ const tabs = [
 </template>
 
 <style scoped>
+:deep(.page-head h1) { letter-spacing: -.03em; }
+:deep(.page-head p) { max-width: 620px; line-height: 1.7; }
 .section-tabs {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 4px;
-  padding: 5px;
-  margin-bottom: 18px;
+  gap: 10px;
+  padding: 8px;
+  margin-bottom: 22px;
+  background: linear-gradient(135deg, rgba(255,255,255,.94), rgba(246,250,255,.94));
+  box-shadow: 0 10px 32px rgba(37, 67, 119, .06);
 }
 .section-tabs button {
   border: 0;
-  border-radius: 10px;
+  border-radius: 12px;
   background: transparent;
-  padding: 12px 14px;
+  padding: 15px 17px;
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 13px;
   text-align: left;
   color: #68758c;
+  transition: background .2s ease, box-shadow .2s ease, color .2s ease;
 }
 .section-tabs button:hover { background: #f5f8fd; }
-.section-tabs button.active { background: #edf3ff; color: #255fca; box-shadow: inset 0 0 0 1px #d7e4fc; }
+.section-tabs button.active {
+  background: linear-gradient(135deg, #eaf2ff, #f3f8ff);
+  color: #275fca;
+  box-shadow: inset 0 0 0 1px rgba(116, 155, 225, .26), 0 6px 18px rgba(43, 103, 232, .08);
+}
 .section-tabs button > span {
-  width: 34px;
-  height: 34px;
-  flex: 0 0 34px;
-  border-radius: 9px;
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  border-radius: 12px;
   display: grid;
   place-items: center;
-  background: #f0f3f8;
+  background: linear-gradient(145deg, #f1f4f9, #e9eef6);
   color: #77859c;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 800;
 }
-.section-tabs button.active > span { background: #dbe8ff; color: #2e67cb; }
-.section-tabs strong { display: block; font-size: 12px; }
-.section-tabs small { display: block; margin-top: 4px; color: #909bad; font-size: 9px; }
+.section-tabs button.active > span {
+  background: linear-gradient(145deg, #3d79ed, #4f92fa);
+  color: white;
+  box-shadow: 0 6px 15px rgba(49, 110, 229, .22);
+}
+.section-tabs strong { display: block; font-size: 13px; }
+.section-tabs small { display: block; margin-top: 5px; color: #8d98aa; font-size: 9px; line-height: 1.45; }
 @media (max-width: 700px) {
   .section-tabs { grid-template-columns: 1fr; }
 }

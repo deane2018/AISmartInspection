@@ -120,6 +120,12 @@ export interface InspectionResult {
   suggestion: string | null
   duration_ms: number
   raw_data: Record<string, unknown> | null
+  resource_values: Array<{
+    name: string
+    labels: Record<string, string>
+    actual_value: string
+    triggered: boolean
+  }>
 }
 
 export interface RunDetail extends InspectionRun {
@@ -151,6 +157,7 @@ export interface IntegrationStatus {
   reachable: boolean
   latency_ms: number | null
   message: string
+  tested_at: string | null
 }
 
 export interface IntegrationConfig {
@@ -208,6 +215,7 @@ export interface NotificationChannel {
   id: number
   name: string
   type: 'wecom' | 'dingtalk'
+  dingtalk_keyword: string | null
   enabled: boolean
   notify_on_warning: boolean
   notify_on_critical: boolean

@@ -19,6 +19,25 @@ def test_login_and_dashboard(client: TestClient, admin_headers: dict[str, str]) 
     assert len(dashboard.json()["integration_status"]) == 3
 
 
+def test_dashboard_uses_integration_snapshot_without_live_checks(
+    client: TestClient,
+    admin_headers: dict[str, str],
+    monkeypatch,
+) -> None:
+    async def fail_if_called(*args, **kwargs):
+        raise AssertionError("dashboard must not run live integration checks")
+
+    monkeypatch.setattr(
+        "app.services.integration_health.check_integration", fail_if_called
+    )
+    response = client.get("/api/v1/dashboard", headers=admin_headers)
+
+    assert response.status_code == 200
+    assert all(
+        "tested_at" in item for item in response.json()["integration_status"]
+    )
+
+
 def test_database_enums_use_api_values() -> None:
     async def read_values() -> tuple[str, str]:
         async with SessionLocal() as session:
@@ -89,11 +108,44 @@ def test_integration_config_update_and_connectivity_test(
     assert prometheus["reachable"] is True
 
 
+def test_dingtalk_channel_keyword_configuration(
+    client: TestClient, admin_headers: dict[str, str]
+) -> None:
+    created = client.post(
+        "/api/v1/integrations/channels",
+        headers=admin_headers,
+        json={
+            "name": "DingTalk keyword test",
+            "type": "dingtalk",
+            "webhook_url": "https://oapi.dingtalk.com/robot/send?access_token=test",
+            "dingtalk_keyword": "巡检通知",
+            "enabled": True,
+            "notify_on_warning": False,
+            "notify_on_critical": True,
+            "notify_on_failed": True,
+        },
+    )
+    assert created.status_code == 201
+    channel = created.json()
+    assert channel["dingtalk_keyword"] == "巡检通知"
+
+    updated = client.patch(
+        f"/api/v1/integrations/channels/{channel['id']}",
+        headers=admin_headers,
+        json={"dingtalk_keyword": "运维巡检"},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["dingtalk_keyword"] == "运维巡检"
+
+
 def test_manual_inspection_execution(
     client: TestClient, admin_headers: dict[str, str]
 ) -> None:
     templates = client.get("/api/v1/templates", headers=admin_headers).json()
     template = templates["items"][0]
+    assert len(template["rules"]) == 14
+    categories = {rule["category"] for rule in template["rules"]}
+    assert {"Node 主机", "Kubernetes Pod", "数据中间件"}.issubset(categories)
     created = client.post(
         "/api/v1/runs",
         headers=admin_headers,
@@ -110,8 +162,8 @@ def test_manual_inspection_execution(
     assert detail.status_code == 200
     payload = detail.json()
     assert payload["status"] == "success"
-    assert payload["total_rules"] == 5
-    assert len(payload["results"]) == 5
+    assert payload["total_rules"] == 14
+    assert len(payload["results"]) == 14
     assert all(item["status"] == "pass" for item in payload["results"])
 
 

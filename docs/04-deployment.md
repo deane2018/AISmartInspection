@@ -326,6 +326,32 @@ source database/migrations/002_integration_config.sql;
 
 该迁移只新增 `integration_config` 表，不修改已有表。后端启动后会按源码类型补齐三条配置记录；环境变量仅在记录不存在时作为初始值。
 
+支持钉钉机器人自定义关键词的迁移：
+
+```sql
+source database/migrations/003_notification_channel_keyword.sql;
+```
+
+该迁移只给 `notification_channel` 增加可空字段 `dingtalk_keyword`，不修改已有渠道和密文。
+
+扩展默认综合巡检规则的迁移：
+
+```sql
+source database/migrations/004_platform_comprehensive_rules.sql;
+```
+
+该迁移会向 `platform-core` 模板补充缺失的 Node 主机、Kubernetes Pod 和数据中间件规则；同名已有规则保持不变。
+
+默认规则依赖以下 Prometheus 指标：
+
+| 检查范围 | 所需指标来源 |
+| --- | --- |
+| Node CPU、内存、磁盘、inode | `node-exporter` |
+| Kubernetes Pod 状态和容器重启 | `kube-state-metrics` |
+| MySQL 可用性 | `mysqld-exporter`，指标 `mysql_up` |
+| Redis 可用性 | `redis_exporter`，指标 `redis_up` |
+| Kafka 状态 | `kafka_exporter`，指标 `kafka_brokers`、`kafka_topic_partition_under_replicated_partition` |
+
 ## 6. Kubernetes 部署
 
 ### 6.1 准备镜像
@@ -365,7 +391,7 @@ kubectl -n ai-inspection create secret generic ai-inspection-secret `
 
 数据库必须已执行 `database/init.sql`；从旧版本升级时还必须执行 `database/migrations/` 中未应用的脚本。
 
-Prometheus、Alertmanager 和 Elasticsearch 的环境变量用于首次启动时初始化数据库记录。记录创建后以“系统集成 → 观测数据源”页面配置为准，修改环境变量不会覆盖已有记录。凭据使用 `WEBHOOK_ENCRYPTION_KEY` 同源密钥加密，所有 API 和 Worker 实例必须持有相同密钥。
+Prometheus、Alertmanager 和 Elasticsearch 的环境变量用于首次启动时初始化数据库记录。记录创建后以“系统管理 → 观测数据源”页面配置为准，修改环境变量不会覆盖已有记录。凭据使用 `WEBHOOK_ENCRYPTION_KEY` 同源密钥加密，所有 API 和 Worker 实例必须持有相同密钥。
 
 ### 6.4 部署
 
@@ -408,6 +434,7 @@ kubectl apply -k deploy/k8s
 | `ELASTICSEARCH_API_KEY` | 否 | ES API Key，配置后优先于用户名密码 |
 | `INTEGRATION_TIMEOUT_SECONDS` | 否 | 外部请求超时，默认 8 秒 |
 | `INTEGRATION_MOCK_MODE` | 否 | 生产必须 `false` |
+| `INTEGRATION_TRUST_ENV` | 否 | 是否让观测源请求使用系统代理，默认 `false`；只有内部观测源必须通过代理访问时才开启 |
 | `SCHEDULER_POLL_SECONDS` | 否 | 调度扫描周期，默认 30 秒 |
 | `WORKER_POLL_SECONDS` | 否 | Worker 空闲轮询，默认 3 秒 |
 | `WORKER_STALE_MINUTES` | 否 | 运行心跳超时，默认 15 分钟 |
@@ -505,7 +532,8 @@ API 无本地会话状态，可直接水平扩容。所有副本必须使用相�
 1. 用通知渠道“测试”按钮验证 Webhook。
 2. 检查机器人是否被移出群、是否超出频率限制。
 3. 钉钉自定义机器人启用加签时必须配置对应 Secret。
-4. 检查 `notification_delivery.last_error` 和 `attempt_count`。
+4. 钉钉提示“关键词不匹配”时，在通知渠道编辑页填写机器人安全设置中的同一个关键词；系统会自动加入测试消息和巡检通知。
+5. 检查 `notification_delivery.last_error` 和 `attempt_count`。
 
 ### 12.5 数据库初始化失败
 
@@ -513,4 +541,12 @@ API 无本地会话状态，可直接水平扩容。所有副本必须使用相�
 - 确认账户有创建表和写入初始化数据权限。
 - 检查 `database/init.sql` 的编码为 UTF-8。
 - 不要在生产直接重复执行未经确认的破坏性脚本；初始化脚本本身不删除表。
+
+### 12.6 本机 telnet 可通，但页面测试超时
+
+- `telnet host port` 只检查 TCP 建连；页面测试检查 DNS、TCP、HTTP 请求和认证。
+- 请求由 FastAPI/Worker 进程发起，不是浏览器发起。使用容器部署时，应分别从 API/Worker 容器测试目标。
+- 系统代理可能接管 `httpx` 对内部 IP 的请求。观测源连接默认设置 `INTEGRATION_TRUST_ENV=false`，不读取 Windows 系统代理或 `HTTP_PROXY` 环境变量。
+- 只有观测源确实必须经过代理访问时，才设置 `INTEGRATION_TRUST_ENV=true`；此时应由代理或 `NO_PROXY` 正确排除内网地址。
+- 升级后需要重启后端进程。开发模式使用 `--reload` 时也应在页面重新点击“测试连通性”。
 

@@ -52,3 +52,4 @@ class IntegrationStatus(ORMModel):
     reachable: bool
     latency_ms: int | None = None
     message: str
+    tested_at: datetime | None = None

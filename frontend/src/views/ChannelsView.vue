@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { api, errorMessage } from '../api/client'
 import type { NotificationChannel, Page } from '../types'
 import { useAuthStore } from '../stores/auth'
@@ -14,16 +14,19 @@ const toast = ref('')
 const modalOpen = ref(false)
 const saving = ref(false)
 const testingId = ref<number | null>(null)
+const editingId = ref<number | null>(null)
 const form = reactive({
   name: '',
   type: 'wecom' as 'wecom' | 'dingtalk',
   webhook_url: '',
   secret: '',
+  dingtalk_keyword: '',
   enabled: true,
   notify_on_warning: false,
   notify_on_critical: true,
   notify_on_failed: true,
 })
+const modalTitle = computed(() => (editingId.value ? '编辑通知渠道' : '新增通知渠道'))
 
 function showToast(message: string) {
   toast.value = message
@@ -46,11 +49,13 @@ async function load() {
 }
 
 function openChannel() {
+  editingId.value = null
   Object.assign(form, {
     name: '',
     type: 'wecom',
     webhook_url: '',
     secret: '',
+    dingtalk_keyword: '',
     enabled: true,
     notify_on_warning: false,
     notify_on_critical: true,
@@ -60,14 +65,48 @@ function openChannel() {
   modalOpen.value = true
 }
 
-async function createChannel() {
+function openEdit(channel: NotificationChannel) {
+  editingId.value = channel.id
+  Object.assign(form, {
+    name: channel.name,
+    type: channel.type,
+    webhook_url: '',
+    secret: '',
+    dingtalk_keyword: channel.dingtalk_keyword || '',
+    enabled: channel.enabled,
+    notify_on_warning: channel.notify_on_warning,
+    notify_on_critical: channel.notify_on_critical,
+    notify_on_failed: channel.notify_on_failed,
+  })
+  error.value = ''
+  modalOpen.value = true
+}
+
+async function saveChannel() {
   saving.value = true
   error.value = ''
   try {
-    await api.post('/integrations/channels', { ...form, secret: form.secret || null })
+    const payload: Record<string, unknown> = {
+      name: form.name,
+      dingtalk_keyword:
+        form.type === 'dingtalk' ? form.dingtalk_keyword.trim() || null : null,
+      enabled: form.enabled,
+      notify_on_warning: form.notify_on_warning,
+      notify_on_critical: form.notify_on_critical,
+      notify_on_failed: form.notify_on_failed,
+    }
+    if (form.webhook_url.trim()) payload.webhook_url = form.webhook_url.trim()
+    if (form.secret.trim()) payload.secret = form.secret.trim()
+    if (editingId.value) {
+      await api.patch(`/integrations/channels/${editingId.value}`, payload)
+      showToast('通知渠道已更新')
+    } else {
+      payload.type = form.type
+      await api.post('/integrations/channels', payload)
+      showToast('通知渠道已创建')
+    }
     modalOpen.value = false
     await load()
-    showToast('通知渠道已创建')
   } catch (reason) {
     error.value = errorMessage(reason)
   } finally {
@@ -133,9 +172,11 @@ onMounted(load)
               <span v-if="channel.notify_on_critical">· 严重结果</span>
               <span v-if="channel.notify_on_failed">· 执行失败</span>
               <span v-if="channel.notify_on_warning">· 一般风险</span>
+              <span v-if="channel.dingtalk_keyword">· 关键词 {{ channel.dingtalk_keyword }}</span>
             </small>
           </div>
           <div v-if="auth.isAdmin" class="channel-actions">
+            <button class="btn btn-ghost btn-sm" @click="openEdit(channel)">编辑</button>
             <button
               class="btn btn-secondary btn-sm"
               :disabled="testingId === channel.id"
@@ -157,7 +198,7 @@ onMounted(load)
 
     <BaseModal
       v-model="modalOpen"
-      title="新增通知渠道"
+      :title="modalTitle"
       subtitle="支持企业微信群机器人与钉钉自定义机器人。"
     >
       <div v-if="error" class="form-error">{{ error }}</div>
@@ -168,27 +209,35 @@ onMounted(load)
         </div>
         <div class="field">
           <label>渠道类型</label>
-          <select v-model="form.type">
+          <select v-model="form.type" :disabled="Boolean(editingId)">
             <option value="wecom">企业微信</option>
             <option value="dingtalk">钉钉</option>
           </select>
         </div>
       </div>
       <div class="field">
-        <label>Webhook 地址</label>
+        <label>Webhook 地址{{ editingId ? '（留空保持不变）' : '' }}</label>
         <input
           v-model.trim="form.webhook_url"
           type="password"
-          placeholder="https://..."
+          :placeholder="editingId ? '已加密保存，留空保持不变' : 'https://...'"
           autocomplete="off"
         />
       </div>
       <div v-if="form.type === 'dingtalk'" class="field">
-        <label>加签密钥（可选）</label>
+        <label>自定义关键词（可选）</label>
+        <input
+          v-model.trim="form.dingtalk_keyword"
+          placeholder="必须与钉钉机器人安全设置中的关键词完全一致"
+        />
+        <span class="hint">启用“自定义关键词”时必须填写，系统会在测试和巡检消息中自动包含该关键词。</span>
+      </div>
+      <div v-if="form.type === 'dingtalk'" class="field">
+        <label>加签密钥{{ editingId ? '（留空保持不变）' : '（可选）' }}</label>
         <input
           v-model.trim="form.secret"
           type="password"
-          placeholder="SEC..."
+          :placeholder="editingId ? '已加密保存，留空保持不变' : 'SEC...'"
           autocomplete="off"
         />
       </div>
@@ -201,8 +250,8 @@ onMounted(load)
         <button class="btn btn-secondary" @click="modalOpen = false">取消</button>
         <button
           class="btn btn-primary"
-          :disabled="saving || !form.name || !form.webhook_url"
-          @click="createChannel"
+          :disabled="saving || !form.name || (!editingId && !form.webhook_url)"
+          @click="saveChannel"
         >
           {{ saving ? '保存中…' : '保存渠道' }}
         </button>
@@ -215,11 +264,11 @@ onMounted(load)
 <style scoped>
 .section-title { margin: 0; font-size: 16px; }
 .toolbar p { margin: 6px 0 0; }
-.channels-panel { overflow: hidden; }
-.channel-list { padding: 5px 21px; }
-.channel-row { display: flex; align-items: center; gap: 13px; padding: 17px 0; border-bottom: 1px solid var(--line); }
-.channel-row:last-child { border-bottom: 0; }
-.channel-icon { width: 39px; height: 39px; flex: 0 0 39px; border-radius: 11px; display: grid; place-items: center; background: #e9f7f2; color: #16835f; font-weight: 800; }
+.channels-panel { overflow: hidden; background: linear-gradient(145deg, #fff, #fafcff); }
+.channel-list { padding: 15px; display: grid; gap: 11px; }
+.channel-row { display: flex; align-items: center; gap: 14px; padding: 18px 17px; border: 1px solid #e8edf4; border-radius: 13px; background: rgba(255,255,255,.88); transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease; }
+.channel-row:hover { border-color: #c8d9f2; box-shadow: 0 9px 25px rgba(31,52,93,.06); transform: translateY(-1px); }
+.channel-icon { width: 43px; height: 43px; flex: 0 0 43px; border-radius: 13px; display: grid; place-items: center; background: linear-gradient(145deg, #e5f8f1, #d9f4ea); color: #16835f; font-weight: 800; }
 .channel-icon.dingtalk { background: #edf3ff; color: #2865ce; }
 .channel-copy { flex: 1; min-width: 0; }
 .channel-copy > div { display: flex; align-items: center; gap: 9px; }

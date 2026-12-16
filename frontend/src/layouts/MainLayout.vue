@@ -65,7 +65,7 @@ function logout() {
         <div v-if="auth.canOperate" class="nav-group">
           <div class="nav-parent">
             <span class="nav-mark">接</span>
-            <span>系统集成</span>
+            <span>系统管理</span>
             <small>2</small>
           </div>
           <button

@@ -1,4 +1,3 @@
-import asyncio
 from collections import Counter, defaultdict
 from datetime import timedelta
 from zoneinfo import ZoneInfo
@@ -17,7 +16,6 @@ from app.models.entities import (
     InspectionRule,
     InspectionRun,
     InspectionTask,
-    IntegrationConfig,
     IssueStatus,
     ResultStatus,
     RuleSeverity,
@@ -32,18 +30,9 @@ from app.schemas.dashboard import (
 )
 from app.schemas.inspection import IssueOut, RunOut
 from app.schemas.integration import IntegrationStatus
-from app.services.connectors import check_integration
-from app.services.integration_configs import list_integration_configs
+from app.services.integration_health import integration_status_snapshot
 
 router = APIRouter(prefix="/dashboard", tags=["运行总览"])
-
-
-async def get_integration_statuses(
-    session: AsyncSession,
-) -> list[IntegrationStatus]:
-    configs: list[IntegrationConfig] = await list_integration_configs(session)
-    checks = await asyncio.gather(*(check_integration(config) for config in configs))
-    return [IntegrationStatus(**item) for item in checks]
 
 
 @router.get("", response_model=DashboardOut)
@@ -187,7 +176,9 @@ async def get_dashboard(
                 )
             )
 
-    integration_status = await get_integration_statuses(session)
+    integration_status: list[IntegrationStatus] = await integration_status_snapshot(
+        session
+    )
     configured_integrations = [
         item for item in integration_status if item.enabled and item.configured
     ]
