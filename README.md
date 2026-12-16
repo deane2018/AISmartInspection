@@ -7,6 +7,8 @@
 - JWT 登录与管理員、运维工程师、只读用户三级 RBAC。
 - Prometheus PromQL、Alertmanager 活跃告警、Elasticsearch 日志计数适配。
 - 系统管理二级目录，可在页面配置观测数据源、测试真实连通性并管理通知渠道。
+- 告警初筛模块同步 Alertmanager 告警，自动分类定级并支持人工确认或忽略。
+- 巡检报告模块可将已完成巡检生成结构化报告并打印。
 - 可视化运行总览、观测源健康检查、风险评分与近 7 日趋势。
 - 巡检模板和规则管理，支持阈值、聚合方式、严重级别、权重与处置建议。
 - 内置综合巡检模板覆盖 Node CPU/内存/磁盘/inode、Kubernetes Pod 和 MySQL、Kafka、Redis。

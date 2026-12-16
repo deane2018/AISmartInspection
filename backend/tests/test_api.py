@@ -52,6 +52,17 @@ def test_database_enums_use_api_values() -> None:
     assert source in {"prometheus", "alertmanager", "elasticsearch"}
 
 
+def test_admin_users_and_audits(
+    client: TestClient, admin_headers: dict[str, str]
+) -> None:
+    users = client.get("/api/v1/users", headers=admin_headers)
+    audits = client.get("/api/v1/audits", headers=admin_headers)
+
+    assert users.status_code == 200
+    assert audits.status_code == 200
+    assert audits.json()["total"] >= 1
+
+
 def test_integration_config_update_and_connectivity_test(
     client: TestClient, admin_headers: dict[str, str]
 ) -> None:
@@ -138,6 +149,90 @@ def test_dingtalk_channel_keyword_configuration(
     assert updated.json()["dingtalk_keyword"] == "运维巡检"
 
 
+def test_alertmanager_sync_and_triage(
+    client: TestClient,
+    admin_headers: dict[str, str],
+    monkeypatch,
+) -> None:
+    configured = client.put(
+        "/api/v1/integrations/configs/alertmanager",
+        headers=admin_headers,
+        json={
+            "base_url": "http://alertmanager.example:9093",
+            "enabled": True,
+            "auth_type": "none",
+            "username": None,
+            "verify_tls": True,
+            "timeout_seconds": 8,
+        },
+    )
+    assert configured.status_code == 200
+
+    synced = client.post("/api/v1/alerts/sync", headers=admin_headers)
+    assert synced.status_code == 200
+    assert synced.json()["fetched"] == 2
+    assert synced.json()["created"] == 2
+
+    alerts = client.get("/api/v1/alerts", headers=admin_headers)
+    assert alerts.status_code == 200
+    payload = alerts.json()
+    assert payload["total"] == 2
+    assert payload["summary"]["p1_count"] == 1
+    assert payload["summary"]["suppressed_count"] == 1
+    first = payload["items"][0]
+    assert first["priority"] == "P1"
+    assert first["category"] == "应用服务"
+
+    triaged = client.patch(
+        f"/api/v1/alerts/{first['id']}",
+        headers=admin_headers,
+        json={"triage_status": "confirmed", "note": "已确认影响订单查询"},
+    )
+    assert triaged.status_code == 200
+    assert triaged.json()["triage_status"] == "confirmed"
+
+    resynced = client.post("/api/v1/alerts/sync", headers=admin_headers)
+    assert resynced.status_code == 200
+    assert resynced.json()["updated"] == 2
+    refreshed = client.get("/api/v1/alerts", headers=admin_headers).json()
+    confirmed = next(item for item in refreshed["items"] if item["id"] == first["id"])
+    assert confirmed["triage_status"] == "confirmed"
+    assert confirmed["triage_note"] == "已确认影响订单查询"
+
+    async def no_alerts(config):
+        return []
+
+    monkeypatch.setattr(
+        "app.services.alert_triage.fetch_alertmanager_alerts", no_alerts
+    )
+    resolved = client.post("/api/v1/alerts/sync", headers=admin_headers)
+    assert resolved.status_code == 200
+    assert resolved.json()["resolved"] == 2
+
+    async def returning_alert(config):
+        return [
+            {
+                "fingerprint": first["fingerprint"],
+                "labels": first["labels"],
+                "annotations": first["annotations"],
+                "startsAt": first["starts_at"],
+                "status": {"state": "active", "silencedBy": [], "inhibitedBy": []},
+            }
+        ]
+
+    monkeypatch.setattr(
+        "app.services.alert_triage.fetch_alertmanager_alerts", returning_alert
+    )
+    reactivated = client.post("/api/v1/alerts/sync", headers=admin_headers)
+    assert reactivated.status_code == 200
+    assert reactivated.json()["created"] == 0
+    assert reactivated.json()["updated"] == 1
+    active_again = client.get("/api/v1/alerts", headers=admin_headers).json()
+    assert active_again["total"] == 1
+    assert active_again["items"][0]["id"] == first["id"]
+    assert active_again["items"][0]["triage_status"] == "confirmed"
+
+
 def test_manual_inspection_execution(
     client: TestClient, admin_headers: dict[str, str]
 ) -> None:
@@ -165,6 +260,37 @@ def test_manual_inspection_execution(
     assert payload["total_rules"] == 14
     assert len(payload["results"]) == 14
     assert all(item["status"] == "pass" for item in payload["results"])
+
+    report = client.post(
+        "/api/v1/reports",
+        headers=admin_headers,
+        json={"run_id": run_id},
+    )
+    assert report.status_code == 201
+    report_payload = report.json()
+    assert report_payload["run_no"] == payload["run_no"]
+    assert report_payload["total_rules"] == 14
+    assert report_payload["status"] == "success"
+    assert "所有启用规则均通过" in report_payload["conclusion"]
+
+    report_detail = client.get(
+        f"/api/v1/reports/{report_payload['id']}", headers=admin_headers
+    )
+    assert report_detail.status_code == 200
+    assert report_detail.json()["recommendations"] == []
+
+    report_list = client.get("/api/v1/reports", headers=admin_headers)
+    assert report_list.status_code == 200
+    assert report_list.json()["total"] >= 1
+
+    regenerated = client.post(
+        "/api/v1/reports",
+        headers=admin_headers,
+        json={"run_id": run_id},
+    )
+    assert regenerated.status_code == 201
+    assert regenerated.json()["id"] == report_payload["id"]
+    assert regenerated.json()["report_no"] == report_payload["report_no"]
 
 
 def test_viewer_cannot_start_inspection(

@@ -334,6 +334,14 @@ source database/migrations/003_notification_channel_keyword.sql;
 
 该迁移只给 `notification_channel` 增加可空字段 `dingtalk_keyword`，不修改已有渠道和密文。
 
+增加告警初筛与巡检报告：
+
+```sql
+source database/migrations/005_alert_triage_and_reports.sql;
+```
+
+该迁移只新增 `alert_record` 和 `inspection_report` 两张表。
+
 扩展默认综合巡检规则的迁移：
 
 ```sql

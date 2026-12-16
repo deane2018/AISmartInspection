@@ -69,23 +69,52 @@ async def enqueue_run_notifications(session: AsyncSession, run_id: int, status: 
             )
 
 
-def _markdown_message(run: object, run_url: str) -> str:
-    status_text = {
+def _run_status_text(run: object) -> str:
+    return {
         "warning": "风险",
         "critical": "严重",
         "failed": "失败",
+        "partial": "部分完成",
     }.get(run.status.value, run.status.value)
-    lines = [
+
+
+def _markdown_message(run: object, run_url: str) -> str:
+    status_text = _run_status_text(run)
+    blocks = [
         f"### 运维巡检{status_text}通知",
-        f"> 巡检编号：{run.run_no}",
-        f"> 巡检模板：{run.template.name}",
-        f"> 风险评分：{run.risk_score}/100",
-        f"> 异常规则：严重 {run.critical_rules}，警告 {run.warning_rules}，失败 {run.error_rules}",
+        f"**巡检编号**\n\n`{run.run_no}`",
+        f"**巡检模板**\n\n{run.template.name}",
+        f"**风险评分**\n\n**{run.risk_score} / 100**",
+        "**规则结果**\n\n"
+        + "\n".join(
+            [
+                f"- 严重：**{run.critical_rules}**",
+                f"- 风险：**{run.warning_rules}**",
+                f"- 执行失败：**{run.error_rules}**",
+                f"- 通过：**{run.passed_rules}**",
+            ]
+        ),
     ]
+    result_labels = {"critical": "严重", "warning": "风险", "error": "执行失败"}
+    result_rank = {"critical": 0, "warning": 1, "error": 2}
+    abnormal = [
+        item
+        for item in getattr(run, "results", [])
+        if getattr(item.status, "value", "") in result_labels
+    ]
+    abnormal.sort(key=lambda item: result_rank[item.status.value])
+    if abnormal:
+        shown = [
+            f"- **{result_labels[item.status.value]}** {item.rule_name}"
+            for item in abnormal[:5]
+        ]
+        if len(abnormal) > 5:
+            shown.append(f"- 其余 **{len(abnormal) - 5}** 项请在详情中查看")
+        blocks.append("**异常规则**\n\n" + "\n".join(shown))
     if run.summary:
-        lines.append(f"> 结论：{run.summary}")
-    lines.append(f"[查看巡检详情]({run_url})")
-    return "\n".join(lines)
+        blocks.append(f"**巡检结论**\n\n{run.summary}")
+    blocks.append(f"[查看巡检详情]({run_url})")
+    return "\n\n".join(blocks)
 
 
 def _dingtalk_url(webhook_url: str, secret: str | None) -> str:
@@ -153,7 +182,10 @@ async def send_delivery(delivery_id: int) -> None:
         channel = await session.get(NotificationChannel, delivery.channel_id)
         run = await session.scalar(
             select(InspectionRun)
-            .options(selectinload(InspectionRun.template))
+            .options(
+                selectinload(InspectionRun.template),
+                selectinload(InspectionRun.results),
+            )
             .where(InspectionRun.id == delivery.run_id)
         )
         if channel is None or run is None:
@@ -166,7 +198,9 @@ async def send_delivery(delivery_id: int) -> None:
             run, f"{settings.frontend_base_url}/runs/{run.id}"
         )
         try:
-            await _send_channel_message(channel, message, "运维巡检通知")
+            await _send_channel_message(
+                channel, message, f"运维巡检{_run_status_text(run)}通知"
+            )
             delivery.status = DeliveryStatus.SENT
             delivery.sent_at = utcnow()
             delivery.last_error = None

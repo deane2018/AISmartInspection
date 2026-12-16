@@ -273,11 +273,11 @@ onMounted(load)
 .channel-copy { flex: 1; min-width: 0; }
 .channel-copy > div { display: flex; align-items: center; gap: 9px; }
 .channel-copy strong { font-size: 12px; }
-.channel-copy small { display: block; color: var(--muted); font-size: 9px; margin-top: 5px; }
+.channel-copy small { display: block; color: var(--muted); font-size: 12px; margin-top: 5px; }
 .channel-copy small span { margin-left: 4px; }
 .channel-actions { display: flex; gap: 7px; }
-.form-error { background: #fdecef; color: #b82f42; padding: 10px 12px; border-radius: 8px; font-size: 11px; margin-bottom: 15px; }
-.notify-options { display: flex; flex-wrap: wrap; gap: 17px; background: #f7f9fc; border-radius: 9px; padding: 13px; font-size: 10px; color: #5e6c84; }
+.form-error { background: #fdecef; color: #b82f42; padding: 10px 12px; border-radius: 8px; font-size: 12px; margin-bottom: 15px; }
+.notify-options { display: flex; flex-wrap: wrap; gap: 17px; background: #f7f9fc; border-radius: 9px; padding: 13px; font-size: 12px; color: #5e6c84; }
 .notify-options input { accent-color: var(--blue-600); margin-right: 5px; }
 .toast { position: fixed; top: 22px; right: 22px; background: #17223c; color: white; border-radius: 10px; padding: 12px 16px; z-index: 1000; font-size: 12px; box-shadow: var(--shadow); max-width: 420px; }
 @media (max-width: 760px) {

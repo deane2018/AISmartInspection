@@ -162,15 +162,15 @@ onMounted(load)
 
 <style scoped>
 .clickable { cursor: pointer; }
-.rule-count { font-size: 11px; color: #758097; }.rule-count b { font-size: 12px; }.rule-count .ok { color: var(--green); }.rule-count .bad { color: var(--red); }
+.rule-count { font-size: 12px; color: #758097; }.rule-count b { font-size: 12px; }.rule-count .ok { color: var(--green); }.rule-count .bad { color: var(--red); }
 .score { display: flex; align-items: center; gap: 8px; }
 .score > span { font-family: "Cascadia Code", monospace; font-weight: 700; width: 22px; }.score .mid { color: var(--amber); }.score .high { color: var(--red); }
 .score > div { width: 48px; height: 4px; border-radius: 3px; background: #edf1f7; overflow: hidden; }.score i { display: block; height: 100%; background: linear-gradient(90deg,#25b382,#e4a435,#df4759); border-radius: inherit; }
-.form-error { background: #fdecef; color: #b82f42; padding: 10px 12px; border-radius: 8px; font-size: 11px; margin-bottom: 15px; }
+.form-error { background: #fdecef; color: #b82f42; padding: 10px 12px; border-radius: 8px; font-size: 12px; margin-bottom: 15px; }
 .mode-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 18px; }
 .mode-tabs button { border: 1px solid var(--line); border-radius: 10px; background: #fbfcfe; padding: 13px; text-align: left; color: #647188; }
-.mode-tabs strong { display: block; font-size: 11px; }.mode-tabs small { display: block; font-size: 9px; margin-top: 4px; color: #98a2b4; }
+.mode-tabs strong { display: block; font-size: 12px; }.mode-tabs small { display: block; font-size: 12px; margin-top: 4px; color: #98a2b4; }
 .mode-tabs button.active { border-color: #76a0ec; background: #f0f5ff; color: #275fc4; box-shadow: 0 0 0 2px rgba(59,130,246,.08); }
-.notice { background: #f1f6ff; border-radius: 9px; padding: 11px 13px; color: #5d7192; font-size: 10px; line-height: 1.6; }
+.notice { background: #f1f6ff; border-radius: 9px; padding: 11px 13px; color: #5d7192; font-size: 12px; line-height: 1.6; }
 </style>
 

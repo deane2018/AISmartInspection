@@ -111,28 +111,28 @@ async function submit() {
 .brand-mark span:nth-child(2) { height: 17px; }
 .brand-mark span:nth-child(3) { height: 24px; opacity: .82; }
 .brand strong { display: block; font-size: 20px; letter-spacing: .14em; }
-.brand small { color: #8090b1; font-size: 8px; letter-spacing: .18em; display: block; margin-top: 2px; }
+.brand small { color: #8090b1; font-size: 12px; letter-spacing: .18em; display: block; margin-top: 2px; }
 .hero-copy { margin: 66px 0 40px; }
-.eyebrow { color: #4fc8de; font-size: 9px; font-weight: 700; letter-spacing: .18em; margin: 0 0 19px; }
+.eyebrow { color: #4fc8de; font-size: 12px; font-weight: 700; letter-spacing: .18em; margin: 0 0 19px; }
 .hero-copy h1 { font-size: clamp(36px, 4.2vw, 58px); line-height: 1.14; letter-spacing: -.04em; margin: 0; font-weight: 650; }
 .hero-copy > p:last-child { margin: 23px 0 0; max-width: 510px; color: #99a9c5; font-size: 13px; line-height: 1.9; }
 .signal-card { border: 1px solid rgba(255,255,255,.09); background: linear-gradient(160deg, rgba(255,255,255,.075), rgba(255,255,255,.025)); border-radius: 16px; padding: 18px 20px 0; backdrop-filter: blur(16px); box-shadow: 0 22px 60px rgba(0,0,0,.14); }
-.signal-head { display: flex; justify-content: space-between; font-size: 11px; color: #afbdd3; }
-.online { color: #35d5a0; font-size: 8px; letter-spacing: .12em; display: flex; align-items: center; gap: 6px; }
+.signal-head { display: flex; justify-content: space-between; font-size: 12px; color: #afbdd3; }
+.online { color: #35d5a0; font-size: 12px; letter-spacing: .12em; display: flex; align-items: center; gap: 6px; }
 .online i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 .signal-chart { height: 102px; margin: 10px -6px 0; }
 .signal-chart svg { width: 100%; height: 100%; overflow: visible; }
 .signal-stats { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid rgba(255,255,255,.07); margin: 0 -20px; }
 .signal-stats div { padding: 15px 18px 17px; border-right: 1px solid rgba(255,255,255,.07); }
 .signal-stats div:last-child { border-right: 0; }
-.signal-stats span { display: block; color: #7486a5; font-size: 9px; }
+.signal-stats span { display: block; color: #7486a5; font-size: 12px; }
 .signal-stats strong { display: block; margin: 4px 0 2px; font-size: 19px; font-weight: 600; }
-.signal-stats small { color: #36ce9d; font-size: 8px; }
-.visual-foot { color: #566987; font-size: 9px; letter-spacing: .08em; margin-top: 25px; }
+.signal-stats small { color: #36ce9d; font-size: 12px; }
+.visual-foot { color: #566987; font-size: 12px; letter-spacing: .08em; margin-top: 25px; }
 .login-form-side { min-height: 100vh; display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 40px; position: relative; }
 .login-form { width: min(390px, 100%); }
 .mobile-brand { display: none; margin-bottom: 45px; color: var(--navy-900); }
-.welcome { color: #3b72dd; font-size: 9px; letter-spacing: .18em; font-weight: 800; margin: 0 0 11px; }
+.welcome { color: #3b72dd; font-size: 12px; letter-spacing: .18em; font-weight: 800; margin: 0 0 11px; }
 .login-form h2 { margin: 0; font-size: 28px; letter-spacing: -.6px; }
 .intro { color: var(--muted); font-size: 13px; margin: 10px 0 30px; }
 .login-form .field { margin-bottom: 18px; }
@@ -142,8 +142,8 @@ async function submit() {
 .login-btn:disabled { opacity: .65; }
 .security-note { display: flex; gap: 10px; margin-top: 28px; padding: 13px 14px; border: 1px solid #e7ebf2; background: #fbfcfe; border-radius: 10px; }
 .shield { color: #4f6d9f; font-size: 17px; line-height: 1; }
-.security-note p { color: #8792a6; font-size: 10px; line-height: 1.6; margin: 0; }
-.login-form-side footer { position: absolute; bottom: 24px; color: #9da7b9; font-size: 9px; }
+.security-note p { color: #8792a6; font-size: 12px; line-height: 1.6; margin: 0; }
+.login-form-side footer { position: absolute; bottom: 24px; color: #9da7b9; font-size: 12px; }
 @media (max-width: 900px) {
   .login-page { grid-template-columns: 1fr; }
   .login-visual { display: none; }

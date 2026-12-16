@@ -45,6 +45,11 @@ export function statusLabel(status: string): string {
       resolved: '已解决',
       ignored: '已忽略',
       info: '提示',
+      firing: '触发中',
+      suppressed: '已静默/抑制',
+      untriaged: '待初筛',
+      confirmed: '已确认',
+      active: '活跃',
     }[status] || status
   )
 }

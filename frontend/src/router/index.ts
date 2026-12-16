@@ -11,10 +11,13 @@ const router = createRouter({
       meta: { requiresAuth: true },
       children: [
         { path: '', name: 'dashboard', component: () => import('../views/DashboardView.vue'), meta: { title: '运行总览' } },
+        { path: 'alerts', name: 'alerts', component: () => import('../views/AlertsView.vue'), meta: { title: '告警初筛' } },
         { path: 'tasks', name: 'tasks', component: () => import('../views/TasksView.vue'), meta: { title: '巡检任务' } },
         { path: 'templates', name: 'templates', component: () => import('../views/TemplatesView.vue'), meta: { title: '巡检模板' } },
         { path: 'runs', name: 'runs', component: () => import('../views/RunsView.vue'), meta: { title: '巡检记录' } },
         { path: 'runs/:id', name: 'run-detail', component: () => import('../views/RunDetailView.vue'), meta: { title: '巡检详情' } },
+        { path: 'reports', name: 'reports', component: () => import('../views/ReportsView.vue'), meta: { title: '巡检报告' } },
+        { path: 'reports/:id', name: 'report-detail', component: () => import('../views/ReportDetailView.vue'), meta: { title: '报告详情' } },
         { path: 'issues', name: 'issues', component: () => import('../views/IssuesView.vue'), meta: { title: '风险问题' } },
         {
           path: 'settings',

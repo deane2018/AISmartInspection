@@ -85,7 +85,7 @@ const tabs = [
   place-items: center;
   background: linear-gradient(145deg, #f1f4f9, #e9eef6);
   color: #77859c;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
 }
 .section-tabs button.active > span {
@@ -94,7 +94,7 @@ const tabs = [
   box-shadow: 0 6px 15px rgba(49, 110, 229, .22);
 }
 .section-tabs strong { display: block; font-size: 13px; }
-.section-tabs small { display: block; margin-top: 5px; color: #8d98aa; font-size: 9px; line-height: 1.45; }
+.section-tabs small { display: block; margin-top: 5px; color: #8d98aa; font-size: 12px; line-height: 1.45; }
 @media (max-width: 700px) {
   .section-tabs { grid-template-columns: 1fr; }
 }

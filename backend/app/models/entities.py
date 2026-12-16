@@ -109,6 +109,19 @@ class DeliveryStatus(str, enum.Enum):
     FAILED = "failed"
 
 
+class AlertLifecycleStatus(str, enum.Enum):
+    FIRING = "firing"
+    PENDING = "pending"
+    SUPPRESSED = "suppressed"
+    RESOLVED = "resolved"
+
+
+class AlertTriageStatus(str, enum.Enum):
+    UNTRIAGED = "untriaged"
+    CONFIRMED = "confirmed"
+    IGNORED = "ignored"
+
+
 class User(Base, TimestampMixin):
     __tablename__ = "sys_user"
 
@@ -325,6 +338,50 @@ class InspectionIssue(Base, TimestampMixin):
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class AlertRecord(Base, TimestampMixin):
+    __tablename__ = "alert_record"
+    __table_args__ = (
+        Index("ix_alert_lifecycle_priority", "alert_status", "priority"),
+        Index("ix_alert_triage_seen", "triage_status", "last_seen_at"),
+    )
+
+    id: Mapped[int] = mapped_column(BigIntPK, primary_key=True, autoincrement=True)
+    fingerprint: Mapped[str] = mapped_column(String(128), unique=True, nullable=False)
+    alert_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    severity: Mapped[str] = mapped_column(String(32), default="warning", nullable=False)
+    priority: Mapped[str] = mapped_column(String(8), default="P2", nullable=False)
+    category: Mapped[str] = mapped_column(String(64), default="应用服务", nullable=False)
+    alert_status: Mapped[AlertLifecycleStatus] = mapped_column(
+        enum_type(AlertLifecycleStatus, 16), nullable=False
+    )
+    screening_result: Mapped[str] = mapped_column(String(100), nullable=False)
+    screening_reason: Mapped[str] = mapped_column(Text, nullable=False)
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+    labels: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    annotations: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    silenced_by: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    inhibited_by: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    receiver: Mapped[str | None] = mapped_column(String(200))
+    generator_url: Mapped[str | None] = mapped_column(Text)
+    starts_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    triage_status: Mapped[AlertTriageStatus] = mapped_column(
+        enum_type(AlertTriageStatus, 16),
+        default=AlertTriageStatus.UNTRIAGED,
+        nullable=False,
+    )
+    triage_note: Mapped[str | None] = mapped_column(Text)
+    triaged_by_id: Mapped[int | None] = mapped_column(
+        ForeignKey("sys_user.id", ondelete="SET NULL")
+    )
+    triaged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    raw_data: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+
+
 class IntegrationConfig(Base, TimestampMixin):
     __tablename__ = "integration_config"
 
@@ -392,6 +449,38 @@ class NotificationDelivery(Base, TimestampMixin):
     next_retry_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_error: Mapped[str | None] = mapped_column(Text)
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class InspectionReport(Base, TimestampMixin):
+    __tablename__ = "inspection_report"
+    __table_args__ = (Index("ix_report_generated", "generated_at"),)
+
+    id: Mapped[int] = mapped_column(BigIntPK, primary_key=True, autoincrement=True)
+    report_no: Mapped[str] = mapped_column(String(40), unique=True, nullable=False)
+    run_id: Mapped[int] = mapped_column(
+        ForeignKey("inspection_run.id", ondelete="CASCADE"), unique=True, nullable=False
+    )
+    run_no: Mapped[str] = mapped_column(String(40), nullable=False)
+    template_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    title: Mapped[str] = mapped_column(String(240), nullable=False)
+    status: Mapped[RunStatus] = mapped_column(
+        enum_type(RunStatus, 16), nullable=False
+    )
+    risk_score: Mapped[int] = mapped_column(Integer, nullable=False)
+    total_rules: Mapped[int] = mapped_column(Integer, nullable=False)
+    passed_rules: Mapped[int] = mapped_column(Integer, nullable=False)
+    warning_rules: Mapped[int] = mapped_column(Integer, nullable=False)
+    critical_rules: Mapped[int] = mapped_column(Integer, nullable=False)
+    error_rules: Mapped[int] = mapped_column(Integer, nullable=False)
+    executive_summary: Mapped[str] = mapped_column(Text, nullable=False)
+    conclusion: Mapped[str] = mapped_column(Text, nullable=False)
+    findings: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False)
+    recommendations: Mapped[list[str]] = mapped_column(JSON, nullable=False)
+    generated_by: Mapped[str] = mapped_column(String(100), nullable=False)
+    generated_by_id: Mapped[int | None] = mapped_column(
+        ForeignKey("sys_user.id", ondelete="SET NULL")
+    )
+    generated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
 class AuditLog(Base, TimestampMixin):

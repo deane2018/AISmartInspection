@@ -4,6 +4,7 @@ import json
 import re
 import time
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -288,6 +289,86 @@ async def query_alertmanager(
         },
         message=f"Alertmanager 当前匹配到 {len(matched)} 条活跃告警",
     )
+
+
+async def fetch_alertmanager_alerts(
+    config: IntegrationConfig | None,
+) -> list[dict[str, Any]]:
+    if settings.integration_mock_mode:
+        now = datetime.now(UTC).isoformat()
+        return [
+            {
+                "fingerprint": "mock-order-api-critical",
+                "labels": {
+                    "alertname": "HighErrorRate",
+                    "severity": "critical",
+                    "service": "order-api",
+                    "namespace": "production",
+                },
+                "annotations": {
+                    "summary": "订单服务错误率超过阈值",
+                    "description": "订单服务最近 5 分钟错误率达到 8.6%",
+                },
+                "startsAt": now,
+                "endsAt": "0001-01-01T00:00:00Z",
+                "status": {"state": "active", "silencedBy": [], "inhibitedBy": []},
+                "receiver": "default",
+            },
+            {
+                "fingerprint": "mock-node-disk-warning",
+                "labels": {
+                    "alertname": "NodeDiskSpaceHigh",
+                    "severity": "warning",
+                    "instance": "node-01",
+                },
+                "annotations": {
+                    "summary": "节点磁盘使用率较高",
+                    "description": "node-01 根分区使用率达到 86%",
+                },
+                "startsAt": now,
+                "endsAt": "0001-01-01T00:00:00Z",
+                "status": {
+                    "state": "active",
+                    "silencedBy": ["mock-silence"],
+                    "inhibitedBy": [],
+                },
+                "receiver": "default",
+            },
+        ]
+
+    connection = _validate_query_config(config)
+    headers, auth = _auth_options(connection)
+    try:
+        async with httpx.AsyncClient(
+            timeout=connection.timeout_seconds,
+            headers=headers,
+            auth=auth,
+            verify=connection.verify_tls,
+            trust_env=settings.integration_trust_env,
+        ) as client:
+            response = await client.get(
+                _url(connection.base_url, "/api/v2/alerts"),
+                params={
+                    "active": "true",
+                    "silenced": "true",
+                    "inhibited": "true",
+                },
+            )
+            response.raise_for_status()
+            payload = response.json()
+    except httpx.HTTPStatusError as exc:
+        raise ConnectorError(
+            f"Alertmanager 返回 HTTP {exc.response.status_code}"
+        ) from exc
+    except httpx.TimeoutException as exc:
+        raise ConnectorError("Alertmanager 请求超时") from exc
+    except httpx.HTTPError as exc:
+        raise ConnectorError(
+            f"Alertmanager 网络请求失败: {type(exc).__name__}"
+        ) from exc
+    if not isinstance(payload, list):
+        raise ConnectorError("Alertmanager 返回格式不正确")
+    return payload
 
 
 async def query_elasticsearch(

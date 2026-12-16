@@ -48,7 +48,7 @@ defineProps<{
   font-weight: 800;
 }
 strong { font-size: 28px; display: block; margin: 12px 0 4px; letter-spacing: -.8px; }
-p { margin: 0; color: var(--muted); font-size: 11px; min-height: 16px; }
+p { margin: 0; color: var(--muted); font-size: 12px; min-height: 16px; }
 .kpi-blue { --accent: #2b67e8; }
 .kpi-green { --accent: #17a673; }
 .kpi-amber { --accent: #e89a24; }

@@ -6,6 +6,8 @@ export type IssueStatus = 'open' | 'acknowledged' | 'resolved' | 'ignored'
 export type DataSource = 'prometheus' | 'alertmanager' | 'elasticsearch'
 export type IntegrationAuthType = 'none' | 'bearer' | 'basic' | 'api_key'
 export type ComparisonOperator = 'gt' | 'gte' | 'lt' | 'lte' | 'eq' | 'ne'
+export type AlertLifecycleStatus = 'firing' | 'pending' | 'suppressed' | 'resolved'
+export type AlertTriageStatus = 'untriaged' | 'confirmed' | 'ignored'
 
 export interface User {
   id: number
@@ -234,5 +236,101 @@ export interface AuditLog {
   detail: Record<string, unknown> | null
   ip_address: string | null
   created_at: string
+}
+
+export interface AlertRecord {
+  id: number
+  fingerprint: string
+  alert_name: string
+  severity: string
+  priority: string
+  category: string
+  alert_status: AlertLifecycleStatus
+  screening_result: string
+  screening_reason: string
+  summary: string
+  description: string | null
+  labels: Record<string, string>
+  annotations: Record<string, string>
+  silenced_by: string[]
+  inhibited_by: string[]
+  receiver: string | null
+  generator_url: string | null
+  starts_at: string | null
+  ends_at: string | null
+  first_seen_at: string
+  last_seen_at: string
+  resolved_at: string | null
+  triage_status: AlertTriageStatus
+  triage_note: string | null
+  triaged_by_id: number | null
+  triaged_at: string | null
+}
+
+export interface AlertPage {
+  items: AlertRecord[]
+  total: number
+  page: number
+  page_size: number
+  summary: {
+    active_total: number
+    p1_count: number
+    p2_count: number
+    untriaged_count: number
+    suppressed_count: number
+    confirmed_count: number
+    ignored_count: number
+    last_synced_at: string | null
+  }
+}
+
+export interface AlertSyncResult {
+  fetched: number
+  created: number
+  updated: number
+  resolved: number
+  synced_at: string
+}
+
+export interface ReportFinding {
+  rule_id: number | null
+  rule_name: string
+  status: string
+  category: string | null
+  actual_value: string | null
+  expected_value: string | null
+  message: string
+  suggestion: string | null
+  resources: Array<{
+    name: string
+    labels: Record<string, string>
+    actual_value: string
+    triggered?: boolean
+  }>
+}
+
+export interface InspectionReport {
+  id: number
+  report_no: string
+  run_id: number
+  run_no: string
+  template_name: string
+  title: string
+  status: RunStatus
+  risk_score: number
+  total_rules: number
+  passed_rules: number
+  warning_rules: number
+  critical_rules: number
+  error_rules: number
+  executive_summary: string
+  conclusion: string
+  findings: ReportFinding[]
+  recommendations: string[]
+  generated_by: string
+  generated_by_id: number | null
+  generated_at: string
+  created_at: string
+  updated_at: string
 }
 

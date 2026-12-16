@@ -346,7 +346,48 @@ Content-Type: application/json
 }
 ```
 
-## 10. 系统管理与通知
+## 10. 告警初筛与巡检报告
+
+### 10.1 告警初筛
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/alerts` | 登录 | 查询告警快照与初筛统计 |
+| POST | `/alerts/sync` | operator+ | 从 Alertmanager 同步当前告警 |
+| PATCH | `/alerts/{alert_id}` | operator+ | 确认、忽略或重置初筛结论 |
+
+同步操作会读取 Alertmanager `/api/v2/alerts`，包含活跃、被静默和被抑制的告警。每条告警保存标签、注解、优先级、自动分类、初筛原因和人工结论。再次同步会保留人工确认或忽略结果，并将不再存在的告警标记为 `resolved`。
+
+初筛更新请求：
+
+```json
+{
+  "triage_status": "confirmed",
+  "note": "已确认影响订单查询，正在处理"
+}
+```
+
+`triage_status` 可选值：`untriaged`、`confirmed`、`ignored`。
+
+### 10.2 巡检报告
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/reports` | 登录 | 分页查询报告 |
+| POST | `/reports` | operator+ | 从已完成巡检生成或刷新报告 |
+| GET | `/reports/{report_id}` | 登录 | 报告详情 |
+
+生成请求：
+
+```json
+{
+  "run_id": 123
+}
+```
+
+报告是生成时刻的快照，包含执行摘要、结论、规则统计、风险评分、异常规则、资源明细和整改建议。同一 `run_id` 重复生成会刷新同一报告。
+
+## 11. 系统管理与通知
 
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
@@ -432,7 +473,7 @@ Content-Type: application/json
 
 系统发送测试消息和巡检通知时会自动把关键词加入消息标题与正文。`secret` 加密保存且永不返回；`dingtalk_keyword` 会返回给页面供编辑查看。
 
-## 11. 审计
+## 12. 审计
 
 ### GET `/audits`
 
@@ -440,7 +481,7 @@ Content-Type: application/json
 
 审计记录包含操作人、动作、资源、请求 ID、IP、详情和创建时间。
 
-## 12. 数据源查询约定
+## 13. 数据源查询约定
 
 ### Prometheus
 

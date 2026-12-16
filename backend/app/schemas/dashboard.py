@@ -3,6 +3,7 @@ from datetime import datetime
 from pydantic import BaseModel
 
 from app.models.entities import IssueStatus, RuleSeverity, RunStatus
+from app.schemas.common import ORMModel
 from app.schemas.inspection import IssueOut, RunOut
 from app.schemas.integration import IntegrationStatus
 
@@ -45,7 +46,7 @@ class DashboardOut(BaseModel):
     components: list[ComponentHealth]
 
 
-class AuditOut(BaseModel):
+class AuditOut(ORMModel):
     id: int
     username: str | None
     action: str

@@ -1,9 +1,11 @@
+from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import pytest
 from pydantic import ValidationError
 
 from app.core.config import Settings, settings
+from app.db.session import mysql_connect_args
 from app.models.entities import (
     ComparisonOperator,
     DataSource,
@@ -23,7 +25,7 @@ from app.services.connectors import (
     query_prometheus,
 )
 from app.services.inspection_engine import comparison_matches
-from app.services.notifications import send_test_message
+from app.services.notifications import _markdown_message, send_test_message
 from app.services.scheduling import next_cron_time, validate_cron
 
 
@@ -32,6 +34,13 @@ def test_comparison_operators() -> None:
     assert not comparison_matches(90, ComparisonOperator.GT, 90)
     assert comparison_matches(90, ComparisonOperator.GTE, 90)
     assert comparison_matches(0, ComparisonOperator.EQ, 0)
+
+
+def test_mysql_connections_force_utc_session_timezone() -> None:
+    assert mysql_connect_args(
+        "mysql+aiomysql://user:password@localhost:3306/inspection"
+    ) == {"init_command": "SET time_zone = '+00:00'"}
+    assert mysql_connect_args("sqlite+aiosqlite:///./inspection.db") == {}
 
 
 def test_cron_validation() -> None:
@@ -79,6 +88,36 @@ def test_result_schema_exposes_resource_values() -> None:
 
     assert output.resource_values[0].name == "node-a"
     assert output.resource_values[0].actual_value == "91.5"
+
+
+def test_inspection_markdown_is_scannable_and_lists_abnormal_rules() -> None:
+    run = SimpleNamespace(
+        status=type("Status", (), {"value": "critical"})(),
+        run_no="INS-20261216021050-9F35C4",
+        template=SimpleNamespace(name="核心平台综合巡检"),
+        risk_score=17,
+        critical_rules=2,
+        warning_rules=0,
+        error_rules=5,
+        passed_rules=7,
+        total_rules=14,
+        summary="共 14 项检查，通过 7 项，风险 0 项，严重 2 项，执行失败 5 项",
+        results=[
+            SimpleNamespace(status=ResultStatus.CRITICAL, rule_name="节点内存使用率过高"),
+            SimpleNamespace(status=ResultStatus.ERROR, rule_name="MySQL 实例不可用"),
+            SimpleNamespace(status=ResultStatus.WARNING, rule_name="节点磁盘使用率过高"),
+        ],
+    )
+
+    message = _markdown_message(run, "http://localhost:5173/runs/10")
+
+    assert message.startswith("### 运维巡检严重通知")
+    assert "\n\n**巡检编号**\n\n`INS-20261216021050-9F35C4`" in message
+    assert "- 严重：**2**" in message
+    assert "- 执行失败：**5**" in message
+    assert "\n\n**异常规则**\n\n- **严重** 节点内存使用率过高" in message
+    assert "\n\n**巡检结论**\n\n共 14 项检查" in message
+    assert message.endswith("[查看巡检详情](http://localhost:5173/runs/10)")
 
 
 async def test_integration_checks_bypass_system_proxy(monkeypatch) -> None:
